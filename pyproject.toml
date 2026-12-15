@@ -6,10 +6,10 @@ build-backend = "setuptools.build_meta"
 name = "monitor-licitacoes"
 version = "0.1.0"
 requires-python = ">=3.12"
-dependencies = ["pydantic>=2", "pyyaml", "httpx"]
+dependencies = ["pydantic>=2", "pyyaml", "httpx", "pypdf", "pdf2image", "pytesseract"]
 
 [project.optional-dependencies]
-dev = ["pytest", "respx"]
+dev = ["pytest", "respx", "reportlab", "pillow"]
 
 [tool.setuptools.packages.find]
 include = ["monitor*"]

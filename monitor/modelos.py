@@ -1,5 +1,6 @@
 """Modelos de dados compartilhados."""
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel
 
@@ -27,3 +28,8 @@ class Arquivo(BaseModel):
     nome: str
     url: str
     tipo: str | None = None
+
+
+class TextoEdital(BaseModel):
+    texto: str
+    fonte: Literal["pdf", "ocr", "objeto"]
