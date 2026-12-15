@@ -34,7 +34,9 @@ def _data(texto: str) -> datetime | None:
         return None
     d, mo, a, h, mi = m.groups()
     try:
-        return datetime(int(a), int(mo), int(d), int(h or 0), int(mi or 0), tzinfo=BRT)
+        if h is None:  # só a data: vale até o fim do dia-limite
+            return datetime(int(a), int(mo), int(d), 23, 59, 59, tzinfo=BRT)
+        return datetime(int(a), int(mo), int(d), int(h), int(mi), tzinfo=BRT)
     except ValueError:
         return None
 
@@ -64,9 +66,9 @@ class FonteCOPASA:
             if i:
                 time.sleep(self.pausa * 2 ** i)
             try:
-                r = httpx.get(self.cfg.url, headers={"User-Agent": USER_AGENT},
-                              timeout=30, follow_redirects=True) \
-                    if self.http is None else self.http.get(self.cfg.url)
+                get = self.http.get if self.http is not None else httpx.get
+                r = get(self.cfg.url, headers={"User-Agent": USER_AGENT},
+                        timeout=30, follow_redirects=True)
             except httpx.HTTPError as e:
                 ultimo = e
                 continue

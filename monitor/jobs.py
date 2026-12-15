@@ -25,7 +25,7 @@ from monitor.modelos import Contratacao, Oportunidade, TextoEdital
 from monitor.municipios import Municipio, carregar_municipios
 from monitor.pncp import PNCP, USER_AGENT
 from monitor.prazos import BRT, proxima_quarta, proximo_resumo
-from monitor.regiao import na_regiao
+from monitor.regiao import Localizacao, na_regiao
 from monitor.repo import SupabaseRepo
 from monitor.triagem import classificar
 
@@ -97,6 +97,9 @@ def _hoje(agora: datetime) -> date:
 
 def _oportunidade(c: Contratacao, deps: Deps) -> Oportunidade | None:
     loc = na_regiao(c, "", deps.municipios)
+    if loc is None and c.fonte == "COPASA":
+        # COPASA não informa município: contrato regional/estadual não some
+        loc = Localizacao(municipio_nome="COPASA – MG", dist_km=None, regional=True)
     if loc is None:
         return None
     cats = classificar(c.objeto or "", deps.cfg)
