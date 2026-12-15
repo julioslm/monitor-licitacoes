@@ -16,6 +16,7 @@
 - Fuso **America/Sao_Paulo** para todas as datas exibidas e cálculos de prazo; crons em UTC.
 - Prazo = **data de encerramento das propostas** (`dataEncerramentoProposta`).
 - Categorias: `agua`, `licenciamento`, `ambiental` (lista de termos no spec §2.3 e §7.3).
+- Aderência LabPlan (spec §7.9): % = (atende + 0,5·parcial)/(total − verificar); Alta ≥ 80, Média 50–79, Baixa < 50; sem itens avaliáveis → "Sem dados"; calculado em código.
 - Relevância < 4 → status `Descartado auto` (fora dos e-mails, visível por filtro).
 - Status: `Novo`, `Interesse`, `Proposta enviada`, `Ganho`, `Perdido`, `Descartado`, `Descartado auto`, `Encerrado`.
 - Nenhum segredo no repositório: `ANTHROPIC_API_KEY`, `SUPABASE_URL`, `SUPABASE_SERVICE_KEY`, `RESEND_API_KEY`, `EMAIL_DESTINO`, `PAINEL_URL` vêm de env/secrets.
@@ -66,11 +67,11 @@ README.md                        # passo a passo de contas e secrets
 ### Task 1: Base do projeto, configuração e municípios no raio
 
 **Files:**
-- Create: `pyproject.toml`, `config.yaml`, `monitor/__init__.py`, `monitor/config.py`, `monitor/municipios.py`, `scripts/gerar_municipios.py`, `monitor/data/municipios_mg_raio.csv`
+- Create: `pyproject.toml`, `config.yaml`, `perfil_labplan.yaml`, `monitor/__init__.py`, `monitor/config.py`, `monitor/municipios.py`, `scripts/gerar_municipios.py`, `monitor/data/municipios_mg_raio.csv`
 - Test: `tests/test_municipios.py`
 
 **Interfaces:**
-- Produces: `haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float`; `carregar_municipios() -> dict[str, Municipio]` (chave = código IBGE 7 dígitos; `Municipio(codigo_ibge, nome, lat, lon, dist_km)`); `Config` (pydantic) via `carregar_config(path="config.yaml") -> Config` com campos `centro`, `raio_km`, `uf`, `excluir_municipios: list[str]`, `palavras: dict[str, list[str]]`, `exclusoes: list[str]`, `perfil_laboratorio: str`, `ia_modelo: str`.
+- Produces: `haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float`; `carregar_municipios() -> dict[str, Municipio]` (chave = código IBGE 7 dígitos; `Municipio(codigo_ibge, nome, lat, lon, dist_km)`); `Config` (pydantic) via `carregar_config(path="config.yaml") -> Config` com campos `centro`, `raio_km`, `uf`, `excluir_municipios: list[str]`, `palavras: dict[str, list[str]]`, `exclusoes: list[str]`, `perfil_laboratorio: str`, `ia_modelo: str`; `carregar_perfil(path="perfil_labplan.yaml") -> PerfilLabPlan` (`servicos: list[str]`, `acreditacoes: list[str]`, `parametros_acreditados: list[str]`, `registros: list[str]`, `equipamentos: list[str]`, `observacoes: str`; listas vazias = "a informar").
 
 - [ ] **Step 1: Testes**
 
@@ -174,14 +175,15 @@ def test_proxima_quarta():
 
 ### Task 6: Leitura do edital pela IA
 
-**Files:** Create `monitor/ia.py`; Modify `monitor/modelos.py`; Test `tests/test_ia.py`
+**Files:** Create `monitor/ia.py`, `monitor/aderencia.py`; Modify `monitor/modelos.py`; Test `tests/test_ia.py`, `tests/test_aderencia.py`
 
 **Interfaces:**
-- `ResumoIA` (pydantic): `categorias: list[Literal["agua","licenciamento","ambiental"]]`, `relevancia: int (0–10)`, `objeto_resumido`, `valor_estimado: float|None`, `data_encerramento: datetime|None`, `vigencia: str|None`, `servicos: list[str]`, `habilitacao_tecnica: list[str]`, `documentos: list[str]`, `plataforma: str|None`, `motivo: str`, `fonte_texto: Literal["pdf","ocr","objeto"]`.
+- `ResumoIA` (pydantic): `categorias: list[Literal["agua","licenciamento","ambiental"]]`, `relevancia: int (0–10)`, `objeto_resumido`, `valor_estimado: float|None`, `data_encerramento: datetime|None`, `vigencia: str|None`, `servicos: list[str]`, `habilitacao_tecnica: list[str]`, `documentos: list[str]`, `plataforma: str|None`, `motivo: str`, `fonte_texto: Literal["pdf","ocr","objeto"]`, `exigencias: list[ItemAderencia]` com `ItemAderencia(exigencia: str, tipo: Literal["servico","habilitacao","acreditacao","registro","equipamento","outro"], status: Literal["atende","parcial","nao_atende","verificar"], nota: str)`.
+- `calcular_aderencia(itens: list[ItemAderencia]) -> Aderencia(percentual: int|None, faixa: Literal["Alta","Média","Baixa","Sem dados"])` em `monitor/aderencia.py`. O prompt recebe o `PerfilLabPlan` e manda marcar `verificar` quando o perfil não informa.
 - `ler_edital(c: Contratacao, texto: TextoEdital, cfg: Config, cliente) -> ResumoIA|None`. `cliente` é injetável (fake nos testes). Prompt inclui `cfg.perfil_laboratorio` e as regras: monitoramento (efluentes, água, esgoto, ar, ruído) = alta relevância; licenciamento/afins = média; compra de água/obra = 0–2; credenciais **não** reduzem a nota. Saída JSON validada por `ResumoIA`; JSON inválido → 1 nova tentativa → `None`.
 - Antes de codar: usar a skill `claude-api` para escolher o modelo (barato, com saída estruturada) e gravar em `config.yaml: ia_modelo`.
 
-- [ ] **Step 1: Testes:** `test_resposta_valida_vira_ResumoIA`; `test_json_invalido_tenta_de_novo_e_retorna_None` (fake responde lixo 2×, conta 2 chamadas); `test_prompt_contem_perfil_e_texto`; `test_fonte_objeto_quando_sem_texto`.
+- [ ] **Step 1: Testes:** `test_aderencia_calculo` (2 atende, 1 parcial, 1 nao_atende, 1 verificar → 63 %, "Média"); `test_aderencia_limites` (80 → Alta, 79 → Média, 49 → Baixa); `test_aderencia_sem_itens_sem_dados` (só `verificar` → None, "Sem dados"); `test_prompt_contem_perfil_labplan`; `test_resposta_valida_vira_ResumoIA`; `test_json_invalido_tenta_de_novo_e_retorna_None` (fake responde lixo 2×, conta 2 chamadas); `test_prompt_contem_perfil_e_texto`; `test_fonte_objeto_quando_sem_texto`.
 - [ ] **Step 2–4:** FAIL → implementar → PASS. **Step 5:** commit `feat: leitura do edital por IA`.
 
 ### Task 7: Banco Supabase e repositório
@@ -189,7 +191,7 @@ def test_proxima_quarta():
 **Files:** Create `supabase/migrations/001_init.sql`, `monitor/repo.py`; Test `tests/test_repo_fake.py`
 
 **Interfaces:**
-- Tabelas (spec §7.4): `oportunidades` (+ colunas `regional bool`, `alertado_em timestamptz`, `situacao text`, `resumo_ia jsonb`, `relevancia int null`, `id_controle text unique`), `execucoes(id, tipo, inicio, fim, encontrados, novos, erros jsonb)`, `envios(id, tipo, enviado_em, qtd)`. RLS ligada: `select/update` só para `auth.email() = current_setting('app.dono_email')` (ou tabela `donos`); service key ignora RLS.
+- Tabelas (spec §7.4): `oportunidades` (+ colunas `regional bool`, `alertado_em timestamptz`, `situacao text`, `resumo_ia jsonb`, `relevancia int null`, `aderencia_pct int null`, `aderencia_faixa text null`, `id_controle text unique`), `execucoes(id, tipo, inicio, fim, encontrados, novos, erros jsonb)`, `envios(id, tipo, enviado_em, qtd)`. RLS ligada: `select/update` só para `auth.email() = current_setting('app.dono_email')` (ou tabela `donos`); service key ignora RLS.
 - `class Repo(Protocol)`: `upsert(o: Oportunidade) -> bool` (True se novo); `abertas() -> list[Oportunidade]`; `atualizar(id_controle, **campos)`; `marcar_alertado(ids: list[str])`; `registrar_execucao(...)`; `ultimo_envio(tipo: str) -> datetime|None`; `registrar_envio(tipo, qtd)`. Implementações `SupabaseRepo` e `FakeRepo` (memória), ambas em `repo.py`.
 - `Oportunidade` = `Contratacao` + `Localizacao` + `categorias`, `relevancia`, `resumo_ia`, `status`, `anotacoes`, `alertado_em`.
 
@@ -219,7 +221,7 @@ def test_proxima_quarta():
 - `render_resumo(ops: list[Oportunidade], painel_url: str, hoje: date) -> tuple[str, str]` (assunto, html); `render_alerta(ops, painel_url) -> tuple[str, str]`; `class Emailer: enviar(assunto, html)` via API Resend (`POST https://api.resend.com/emails`), destinatário `EMAIL_DESTINO`.
 - Assuntos: `"Licitações ambientais – resumo de {dd/mm/aaaa} ({n} oportunidades)"` e `"URGENTE: {n} licitação(ões) encerram antes do próximo resumo"`.
 
-- [ ] **Step 1: Testes:** agrupado por categoria na ordem água → licenciamento → ambiental; cada item tem órgão, cidade, distância (ou "regional"), objeto, valor, "Propostas até dd/mm hh:mm", link do edital e link do painel; lista vazia gera "Nenhuma oportunidade nova nesta quinzena".
+- [ ] **Step 1: Testes:** agrupado por categoria na ordem água → licenciamento → ambiental; cada item tem órgão, cidade, distância (ou "regional"), objeto, valor, "Propostas até dd/mm hh:mm", link do edital e link do painel, e "Aderência LabPlan: {faixa} {pct}%"; lista vazia gera "Nenhuma oportunidade nova nesta quinzena".
 - [ ] **Step 2–4:** FAIL → implementar → PASS. **Step 5:** commit `feat: e-mails de resumo e alerta`.
 
 ### Task 10: Agendamentos no GitHub Actions
@@ -237,8 +239,8 @@ def test_proxima_quarta():
 
 **Interfaces:**
 - Consumes: tabela `oportunidades` (Task 7) com RLS.
-- `filtrar(ops: Oportunidade[], f: {categoria: 'todas'|Categoria, soPrazoCurto: boolean, status: Status|'ativos', busca: string, cidade?: string}, agora: Date): Oportunidade[]` — `ativos` exclui `Descartado`, `Descartado auto`, `Encerrado`; prazo curto = ≤ 7 dias; ordena por encerramento crescente. `contadores(ops, agora) -> {abertas, fechamEm7, interesse, valorAberto}`.
-- Layout e textos conforme protótipo aprovado (https://claude.ai/artifact/CYULZ784vwwoTb1HFYpfq1): faixa de contadores, filtros em pílulas, cartões, painel lateral com resumo IA, botões "Ver edital (PDF)" / "Abrir no PNCP", status e anotações (salvos no Supabase). Login por link mágico; só o e-mail do dono entra.
+- `filtrar(ops: Oportunidade[], f: {categoria: 'todas'|Categoria, aderencia: 'todas'|Faixa, soPrazoCurto: boolean, status: Status|'ativos', busca: string, cidade?: string}, agora: Date): Oportunidade[]` — `ativos` exclui `Descartado`, `Descartado auto`, `Encerrado`; prazo curto = ≤ 7 dias; ordena por encerramento crescente. `contadores(ops, agora) -> {abertas, fechamEm7, interesse, valorAberto}`.
+- Layout e textos conforme protótipo aprovado (https://claude.ai/artifact/CYULZ784vwwoTb1HFYpfq1): faixa de contadores, filtros em pílulas, cartões, painel lateral com resumo IA, botões "Ver edital (PDF)" / "Abrir no PNCP", status e anotações (salvos no Supabase). Login por link mágico; só o e-mail do dono entra. **Aderência LabPlan:** selo no cartão ("Aderência LabPlan: Alta 85 %"), filtro por faixa, e no detalhe o tópico "Aderência LabPlan (pré-classificação)" com tabela exigência · tipo · status · nota (cores: atende verde, parcial âmbar, não atende vermelho, verificar cinza, sempre com texto além da cor).
 
 - [ ] **Step 1: Testes vitest:** filtros por categoria/prazo/status/busca (sem acento e sem caixa), ordenação, contadores.
 - [ ] **Step 2–4:** FAIL → implementar → PASS; `npm run build` sem erros.

@@ -167,7 +167,23 @@ categoria, com link para o painel e para o edital. Destinatário configurado em 
   (a IA lê esse edital na quarta, ou logo em seguida se o custo permitir). A varredura
   completa com IA continua às quartas.
 
-## 7.9 Decisões do autor após revisão (chamadas minhas – o dono pode corrigir)
+## 7.9 Aderência LabPlan – pré-classificação da proposta (pedido do dono, 2026-12-15)
+O laboratório do dono chama-se **LabPlan**. Para cada edital, a IA compara as exigências
+(serviços/parâmetros, habilitação técnica, acreditações, registros, equipamentos, prazos de
+entrega, abrangência geográfica) com o **perfil LabPlan** (`perfil_labplan.yaml`, editável pelo
+dono) e produz:
+- por exigência: `atende` · `parcial` · `nao_atende` · `verificar` (perfil não informa) + nota curta;
+- **nível de aderência** 0–100 % = (atende + 0,5·parcial) / (total − verificar), e faixa
+  **Alta** (≥ 80 %), **Média** (50–79 %), **Baixa** (< 50 %); com 0 exigências avaliáveis → "Sem dados".
+- O cálculo do % é feito em código a partir da lista (não pela IA), para ser reprodutível.
+- Painel: selo "Aderência LabPlan: Alta 85 %" no cartão; no detalhe, tópico **"Aderência
+  LabPlan (pré-classificação)"** com a tabela de exigências e o status de cada uma; filtro por faixa.
+- E-mails mostram a faixa e o %.
+- Não descarta edital: é apoio à decisão. Itens `verificar` indicam o que completar no perfil.
+- Perfil inicial: serviços do §7.8; acreditações, parâmetros acreditados, registros (CRQ/CREA),
+  equipamentos e limites ficam como "a informar" até o dono preencher.
+
+## 7.10 Decisões do autor após revisão (chamadas minhas – o dono pode corrigir)
 - **Prazo = encerramento das propostas** (`dataEncerramentoProposta` no PNCP). O painel mostra
   "Propostas até dd/mm hh:mm" e a contagem regressiva usa esse campo; `dataAberturaProposta`
   fica só como informação.
