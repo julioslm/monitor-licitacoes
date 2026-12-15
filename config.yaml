@@ -71,10 +71,11 @@ exclusoes:
   - rede de distribuição
   - pavimentação
   - aquisição de água
-  - obra
+  - obras de pavimentação
+  - obra de rede
   - execução de rede
   - implantação de rede
-  - construção
+  - construção de rede
 
 pncp:
   modalidades: [4, 5, 6, 7, 8, 12]   # confirmar no Swagger do PNCP

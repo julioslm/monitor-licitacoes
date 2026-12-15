@@ -12,9 +12,24 @@ from monitor.triagem import classificar
     ("Locação de caminhão-pipa para abastecimento", set()),
     ("ANÁLISES DE ÁGUA BRUTA E TRATADA", {"agua"}),
     ("Aquisição de carro", set()),
-    ("Construção de planeta de lazer", set()),
     ("Análise de solo e águas subterrâneas do aterro", {"ambiental"}),
     ("Execução de rede de esgoto e obras de pavimentação", set()),
 ])
 def test_classificar(objeto, esperado, cfg):
     assert classificar(objeto, cfg) == esperado
+
+
+@pytest.mark.parametrize("objeto,categoria", [
+    ("Monitoramento de qualidade do ar e ruído durante a obra de duplicação", "ambiental"),
+    ("Licenciamento ambiental para construção de aterro sanitário", "licenciamento"),
+    ("Análises de efluentes da obra de ampliação da ETE", "agua"),
+    ("Efluentes da ETE", "agua"),
+])
+def test_nao_descarta_relevantes_com_obra(objeto, categoria, cfg):
+    assert categoria in classificar(objeto, cfg)
+
+
+def test_sigla_minuscula_nao_casa(cfg):
+    assert classificar("estação de tratamento ete", cfg) == set()
+    assert classificar("planeta", cfg) == set()
+    assert classificar("Construção de rede de água", cfg) == set()
