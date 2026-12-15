@@ -1,0 +1,34 @@
+{
+  "data": [
+    {
+      "numeroControlePNCP": "18291351000164-1-000125/2026",
+      "anoCompra": 2026,
+      "sequencialCompra": 125,
+      "orgaoEntidade": {
+        "cnpj": "18291351000164",
+        "razaoSocial": "MUNICIPIO DE DIVINOPOLIS"
+      },
+      "unidadeOrgao": {
+        "ufSigla": "MG",
+        "municipioNome": "Divinópolis",
+        "codigoIbge": "3122306",
+        "nomeUnidade": "Secretaria de Meio Ambiente"
+      },
+      "modalidadeId": 6,
+      "modalidadeNome": "Pregão - Eletrônico",
+      "objetoCompra": "Contratação de análises de água e efluentes (125)",
+      "valorTotalEstimado": 150000.5,
+      "dataPublicacaoPncp": "2026-12-10T08:30:00",
+      "dataAberturaProposta": "2026-12-20T08:00:00",
+      "dataEncerramentoProposta": "2026-12-23T09:00:00",
+      "situacaoCompraId": 1,
+      "situacaoCompraNome": "Divulgada no PNCP",
+      "linkSistemaOrigem": "https://comprasmunicipais.example/edital/123"
+    }
+  ],
+  "totalRegistros": 3,
+  "totalPaginas": 2,
+  "numeroPagina": 2,
+  "paginasRestantes": 0,
+  "empty": false
+}

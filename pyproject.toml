@@ -9,7 +9,7 @@ requires-python = ">=3.12"
 dependencies = ["pydantic>=2", "pyyaml", "httpx"]
 
 [project.optional-dependencies]
-dev = ["pytest"]
+dev = ["pytest", "respx"]
 
 [tool.setuptools.packages.find]
 include = ["monitor*"]
