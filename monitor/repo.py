@@ -1,9 +1,11 @@
 """Acesso ao banco: protocolo Repo, FakeRepo (testes) e SupabaseRepo."""
 from datetime import datetime, timezone
+from collections.abc import Callable
 from typing import Any, Protocol
 
 from monitor.modelos import Oportunidade
 
+PAGINA = 1000  # limite de linhas por select do PostgREST/Supabase
 STATUS_FECHADOS = {"Encerrado", "Descartado", "Descartado auto", "Ganho", "Perdido"}
 
 # Campos que vêm da fonte (PNCP) e são sempre atualizados no upsert.
@@ -131,16 +133,28 @@ class SupabaseRepo:
         ).execute()
         return False
 
-    def _ler(self, query) -> list[Oportunidade]:
-        return [Oportunidade(**r) for r in query.execute().data]
+    def _ler(self, consulta: Callable[[], Any]) -> list[Oportunidade]:
+        """Lê todas as linhas em páginas (PostgREST limita cada select a 1000).
+
+        `consulta()` devolve um select novo a cada página; a ordem por
+        id_controle mantém a paginação estável.
+        """
+        out: list[Oportunidade] = []
+        inicio = 0
+        while True:
+            dados = (consulta().order("id_controle")
+                     .range(inicio, inicio + PAGINA - 1).execute().data)
+            out.extend(Oportunidade(**r) for r in dados)
+            if len(dados) < PAGINA:
+                return out
+            inicio += PAGINA
 
     def todas(self) -> list[Oportunidade]:
-        return self._ler(self.cli.table("oportunidades").select("*"))
+        return self._ler(lambda: self.cli.table("oportunidades").select("*"))
 
     def abertas(self) -> list[Oportunidade]:
-        return self._ler(
-            self.cli.table("oportunidades").select("*").not_.in_("status", sorted(STATUS_FECHADOS))
-        )
+        return self._ler(lambda: self.cli.table("oportunidades").select("*")
+                         .not_.in_("status", sorted(STATUS_FECHADOS)))
 
     def atualizar(self, id_controle: str, **campos) -> None:
         r = (self.cli.table("oportunidades").update(_serializa(campos))

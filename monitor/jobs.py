@@ -246,7 +246,7 @@ def _alertar(deps: Deps, ex: _Execucao, agora: datetime, limite: date) -> None:
     # inclusivo: fecha até o fim do dia-limite (BRT) -> alerta antes dele
     corte = _inicio_do_dia(limite + timedelta(days=1))
     urgentes = sorted(
-        (o for o in deps.repo.todas()
+        (o for o in deps.repo.abertas()  # STATUS_AUTO ⊂ abertos
          if o.alertado_em is None and o.status in STATUS_AUTO
          and (o.relevancia is None or o.relevancia >= RELEVANCIA_MIN)
          and o.data_encerramento is not None and agora <= o.data_encerramento < corte),

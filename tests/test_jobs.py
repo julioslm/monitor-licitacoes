@@ -372,3 +372,18 @@ def test_listagem_com_situacao_revogada_encerra(cfg, ia):
     checagem(SEX, d)
     assert get(repo, 1).status == "Encerrado"
     assert get(repo, 2).status == "Proposta enviada"  # status do dono intocado
+
+
+class RepoSoAbertas(FakeRepo):
+    def todas(self):
+        raise AssertionError("_alertar deve ler só repo.abertas()")
+
+
+def test_alertar_le_apenas_abertas(cfg, ia):
+    repo = RepoSoAbertas()
+    o = jobs._oportunidade(ct(1, enc=datetime(2026, 12, 22, 17, 0, tzinfo=BRT)), deps(cfg))
+    repo.upsert(o)
+    d = deps(cfg, repo=repo)
+    ex = jobs._Execucao("checagem")
+    jobs._alertar(d, ex, QUI, datetime(2026, 12, 23).date())
+    assert len(alertas(d)) == 1
