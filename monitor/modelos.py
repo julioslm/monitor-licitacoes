@@ -56,3 +56,21 @@ class ResumoIA(BaseModel):
     motivo: str
     fonte_texto: Literal["pdf", "ocr", "objeto"]
     exigencias: list[ItemAderencia] = Field(default_factory=list)
+
+
+class Oportunidade(Contratacao):
+    """Linha da tabela `oportunidades` (mapeamento 1:1 com as colunas)."""
+
+    municipio_exibicao: str | None = None
+    dist_km: float | None = None
+    regional: bool = False
+    categorias: list[str] = Field(default_factory=list)
+    relevancia: int | None = None
+    resumo_ia: dict | None = None
+    aderencia_pct: int | None = None
+    aderencia_faixa: str | None = None
+    status: str = "Novo"
+    anotacoes: str = ""
+    alertado_em: datetime | None = None
+    criado_em: datetime | None = None
+    atualizado_em: datetime | None = None
