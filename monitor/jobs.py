@@ -1,0 +1,318 @@
+"""Jobs do coletor: checagem (diária, sem IA), varredura (quarta, com IA) e resumo.
+
+CLI: python -m monitor.jobs {checagem|varredura|resumo}
+Cada job devolve o código de saída (0 = ok; 1 = todas as fontes falharam ou o
+e-mail não foi enviado), para o GitHub Actions ficar vermelho nesses casos.
+"""
+import argparse
+import logging
+import os
+import sys
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass, field
+from datetime import date, datetime, time, timedelta, timezone
+from typing import Any, Protocol
+
+import httpx
+
+from monitor.aderencia import calcular_aderencia
+from monitor.config import Config, PerfilLabPlan, carregar_config, carregar_perfil
+from monitor.edital import extrair_texto
+from monitor.emailer import Emailer, render_alerta, render_resumo
+from monitor.ia import criar_cliente, ler_edital
+from monitor.modelos import Contratacao, Oportunidade, TextoEdital
+from monitor.municipios import Municipio, carregar_municipios
+from monitor.pncp import PNCP, USER_AGENT
+from monitor.prazos import BRT, proxima_quarta, proximo_resumo
+from monitor.regiao import na_regiao
+from monitor.repo import SupabaseRepo
+from monitor.triagem import classificar
+
+log = logging.getLogger("monitor.jobs")
+
+JANELA_CHECAGEM = timedelta(days=7)   # checagem: só publicados nos últimos 7 dias
+HORIZONTE_DIAS = 365                  # dataFinal da consulta de propostas abertas
+RELEVANCIA_MIN = 4
+STATUS_AUTO = {"Novo", "Interesse"}   # únicos que o coletor muda sozinho
+STATUS_FORA_DO_RESUMO = {"Descartado", "Descartado auto", "Encerrado"}
+SITUACAO_ENCERRA = ("revogad", "anulad", "cancelad")
+
+
+class Fonte(Protocol):
+    nome: str
+
+    def listar(self, hoje: date) -> Iterable[Contratacao]: ...
+
+
+@dataclass
+class FontePNCP:
+    pncp: PNCP
+    uf: str
+    nome: str = "PNCP"
+
+    def listar(self, hoje: date) -> Iterable[Contratacao]:
+        return self.pncp.listar_abertas(self.uf, hoje + timedelta(days=HORIZONTE_DIAS))
+
+
+@dataclass
+class Deps:
+    cfg: Config
+    perfil: PerfilLabPlan
+    municipios: dict[str, Municipio]
+    fontes: list[Fonte]
+    pncp: Any            # buscar(id) / listar_arquivos(c)
+    repo: Any            # monitor.repo.Repo
+    ia_cliente: Any
+    emailer: Any         # enviar(assunto, html)
+    baixar: Callable[[str], bytes]
+    painel_url: str
+    agora: Callable[[], datetime] = lambda: datetime.now(timezone.utc)
+
+
+@dataclass
+class _Execucao:
+    tipo: str
+    inicio: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
+    encontrados: int = 0
+    novos: int = 0
+    erros: list[str] = field(default_factory=list)
+    fontes_ok: int = 0
+    falha_email: bool = False
+
+    def erro(self, msg: str) -> None:
+        log.warning(msg)
+        self.erros.append(msg)
+
+
+def _inicio_do_dia(d: date) -> datetime:
+    return datetime.combine(d, time(0, 0), tzinfo=BRT)
+
+
+def _hoje(agora: datetime) -> date:
+    return agora.astimezone(BRT).date()
+
+
+# --- coleta ------------------------------------------------------------------
+
+def _oportunidade(c: Contratacao, deps: Deps) -> Oportunidade | None:
+    loc = na_regiao(c, "", deps.municipios)
+    if loc is None:
+        return None
+    cats = classificar(c.objeto or "", deps.cfg)
+    if not cats:
+        return None
+    return Oportunidade(
+        **c.model_dump(), municipio_exibicao=loc.municipio_nome, dist_km=loc.dist_km,
+        regional=loc.regional, categorias=sorted(cats))
+
+
+def _coletar(deps: Deps, ex: _Execucao, agora: datetime,
+             desde: datetime | None) -> set[str]:
+    """Percorre as fontes, filtra e grava. Devolve os ids vistos nesta execução."""
+    existentes = {o.id_controle: o for o in deps.repo.todas()}
+    vistos: set[str] = set()
+    for fonte in deps.fontes:
+        try:
+            for c in fonte.listar(_hoje(agora)):
+                if desde and c.data_publicacao and c.data_publicacao < desde:
+                    continue
+                try:
+                    o = _oportunidade(c, deps)
+                    if o is None:
+                        continue
+                    atual = existentes.get(o.id_controle)
+                    if atual is not None and atual.resumo_ia:
+                        # categorias da IA prevalecem sobre as de palavras-chave
+                        o = o.model_copy(update={"categorias": []})
+                    ex.encontrados += 1
+                    vistos.add(o.id_controle)
+                    if deps.repo.upsert(o):
+                        ex.novos += 1
+                except Exception as e:  # noqa: BLE001
+                    ex.erro(f"{fonte.nome} {c.id_controle}: {e}")
+            ex.fontes_ok += 1
+        except Exception as e:  # noqa: BLE001 - fonte fora do ar não derruba o job
+            ex.erro(f"fonte {fonte.nome} indisponível: {e}")
+    return vistos
+
+
+# --- atualização dos registros abertos ----------------------------------------
+
+def _encerra(situacao: str | None) -> bool:
+    s = (situacao or "").lower()
+    return any(t in s for t in SITUACAO_ENCERRA)
+
+
+def _reconsultar(deps: Deps, ex: _Execucao, ja_vistos: set[str]) -> None:
+    for o in deps.repo.abertas():
+        if o.fonte != "PNCP" or o.id_controle in ja_vistos:
+            continue
+        try:
+            atual = deps.pncp.buscar(o.id_controle)
+        except Exception as e:  # noqa: BLE001
+            ex.erro(f"re-consulta {o.id_controle}: {e}")
+            continue
+        if atual is None:
+            if o.status in STATUS_AUTO:
+                deps.repo.atualizar(o.id_controle, status="Encerrado")
+            continue
+        # dados da fonte atualizados; localização/análise do registro preservadas
+        deps.repo.upsert(o.model_copy(update=atual.model_dump()))
+        if _encerra(atual.situacao) and o.status in STATUS_AUTO:
+            deps.repo.atualizar(o.id_controle, status="Encerrado")
+
+
+def _encerrar_vencidos(deps: Deps, agora: datetime) -> None:
+    for o in deps.repo.abertas():
+        if (o.status in STATUS_AUTO and o.data_encerramento is not None
+                and o.data_encerramento < agora):
+            deps.repo.atualizar(o.id_controle, status="Encerrado")
+
+
+# --- IA ------------------------------------------------------------------------
+
+def _analisar(deps: Deps, ex: _Execucao) -> None:
+    for o in deps.repo.abertas():
+        if o.relevancia is not None:
+            continue
+        try:
+            arquivos = deps.pncp.listar_arquivos(o) if o.fonte == "PNCP" else []
+            texto = (extrair_texto(arquivos, deps.baixar, deps.cfg.ia_max_chars)
+                     if arquivos else TextoEdital(texto="", fonte="objeto"))
+            r = ler_edital(o, texto, deps.cfg, deps.ia_cliente, deps.perfil)
+        except Exception as e:  # noqa: BLE001
+            ex.erro(f"IA {o.id_controle}: {e}")
+            continue
+        if r is None:
+            ex.erro(f"IA {o.id_controle}: sem resposta válida (tenta na próxima varredura)")
+            continue
+        ader = calcular_aderencia(r.exigencias)
+        campos: dict[str, Any] = dict(
+            resumo_ia=r.model_dump(mode="json"), relevancia=r.relevancia,
+            aderencia_pct=ader.percentual, aderencia_faixa=ader.faixa)
+        if r.categorias:
+            campos["categorias"] = list(r.categorias)
+        if r.relevancia < RELEVANCIA_MIN and o.status == "Novo":
+            campos["status"] = "Descartado auto"
+        deps.repo.atualizar(o.id_controle, **campos)
+
+
+# --- e-mails ---------------------------------------------------------------------
+
+def _enviar(deps: Deps, ex: _Execucao, assunto: str, html: str) -> bool:
+    try:
+        deps.emailer.enviar(assunto, html)
+        return True
+    except Exception as e:  # noqa: BLE001
+        ex.erro(f"falha ao enviar e-mail '{assunto}': {e}")
+        ex.falha_email = True
+        return False
+
+
+def _alertar(deps: Deps, ex: _Execucao, agora: datetime, limite: date) -> None:
+    corte = _inicio_do_dia(limite)
+    urgentes = sorted(
+        (o for o in deps.repo.todas()
+         if o.alertado_em is None and o.status in STATUS_AUTO
+         and (o.relevancia is None or o.relevancia >= RELEVANCIA_MIN)
+         and o.data_encerramento is not None and agora <= o.data_encerramento < corte),
+        key=lambda o: o.data_encerramento)
+    if not urgentes:
+        return
+    assunto, html = render_alerta(urgentes, deps.painel_url)
+    if _enviar(deps, ex, assunto, html):
+        deps.repo.marcar_alertado([o.id_controle for o in urgentes])
+
+
+# --- jobs ------------------------------------------------------------------------
+
+def _finalizar(deps: Deps, ex: _Execucao, exige_fonte: bool = True) -> int:
+    deps.repo.registrar_execucao(ex.tipo, ex.inicio, datetime.now(timezone.utc),
+                                 ex.encontrados, ex.novos, ex.erros)
+    log.info("%s: encontrados=%d novos=%d erros=%d", ex.tipo, ex.encontrados,
+             ex.novos, len(ex.erros))
+    falhou_fontes = exige_fonte and bool(deps.fontes) and ex.fontes_ok == 0
+    return 1 if (falhou_fontes or ex.falha_email) else 0
+
+
+def checagem(hoje: datetime, deps: Deps) -> int:
+    """Rápida, sem IA: publicados nos últimos 7 dias; alerta o que fecha antes da quarta."""
+    ex = _Execucao("checagem")
+    _coletar(deps, ex, hoje, desde=hoje - JANELA_CHECAGEM)
+    _encerrar_vencidos(deps, hoje)
+    _alertar(deps, ex, hoje, proxima_quarta(_hoje(hoje)))
+    return _finalizar(deps, ex)
+
+
+def varredura(hoje: datetime, deps: Deps) -> int:
+    """Completa: coleta, re-consulta abertos, encerra vencidos, IA e alerta."""
+    ex = _Execucao("varredura")
+    vistos = _coletar(deps, ex, hoje, desde=None)
+    _reconsultar(deps, ex, vistos)
+    _encerrar_vencidos(deps, hoje)
+    _analisar(deps, ex)
+    _alertar(deps, ex, hoje, proximo_resumo(_hoje(hoje)))
+    return _finalizar(deps, ex)
+
+
+def resumo(hoje: datetime, deps: Deps) -> int:
+    """Novos desde o último resumo + marcados com Interesse, abertos e relevantes."""
+    ex = _Execucao("resumo")
+    ultimo = deps.repo.ultimo_envio("resumo")
+    ops: dict[str, Oportunidade] = {}
+    for o in deps.repo.todas():
+        novo = ultimo is None or (o.criado_em is not None and o.criado_em > ultimo)
+        if not (novo or o.status == "Interesse"):
+            continue
+        if o.status in STATUS_FORA_DO_RESUMO:
+            continue
+        if o.relevancia is not None and o.relevancia < RELEVANCIA_MIN:
+            continue
+        if o.data_encerramento is not None and o.data_encerramento < hoje:
+            continue
+        ops[o.id_controle] = o
+    lista = sorted(ops.values(), key=lambda o: (o.data_encerramento is None,
+                                                o.data_encerramento or hoje))
+    ex.encontrados = len(lista)
+    assunto, html = render_resumo(lista, deps.painel_url, _hoje(hoje))
+    if _enviar(deps, ex, assunto, html):
+        deps.repo.registrar_envio("resumo", len(lista))
+    return _finalizar(deps, ex, exige_fonte=False)
+
+
+# --- produção / CLI ----------------------------------------------------------------
+
+def baixar(url: str) -> bytes:
+    r = httpx.get(url, headers={"User-Agent": USER_AGENT}, timeout=60,
+                  follow_redirects=True)
+    r.raise_for_status()
+    return r.content
+
+
+def montar_deps() -> Deps:
+    cfg = carregar_config()
+    pncp = PNCP(cfg)
+    return Deps(
+        cfg=cfg, perfil=carregar_perfil(), municipios=carregar_municipios(),
+        fontes=[FontePNCP(pncp, cfg.uf)], pncp=pncp,
+        repo=SupabaseRepo(os.environ["SUPABASE_URL"], os.environ["SUPABASE_SERVICE_KEY"]),
+        ia_cliente=criar_cliente(), emailer=Emailer.do_ambiente(), baixar=baixar,
+        painel_url=os.environ.get("PAINEL_URL", ""),
+    )
+
+
+JOBS = ("checagem", "varredura", "resumo")
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="python -m monitor.jobs")
+    parser.add_argument("job", choices=JOBS)
+    args = parser.parse_args(argv)
+    logging.basicConfig(level=logging.INFO, stream=sys.stdout,
+                        format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    deps = montar_deps()
+    return globals()[args.job](deps.agora(), deps)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

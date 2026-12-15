@@ -1,0 +1,332 @@
+from datetime import datetime, timedelta, timezone
+
+import pytest
+
+from monitor import jobs
+from monitor.config import PerfilLabPlan
+from monitor.jobs import Deps, checagem, resumo, varredura
+from monitor.modelos import Arquivo, Contratacao, ItemAderencia, ResumoIA
+from monitor.municipios import carregar_municipios
+from monitor.pncp import FonteIndisponivel
+from monitor.prazos import BRT
+from monitor.repo import FakeRepo
+
+MUNICIPIOS = carregar_municipios()
+# 2026-12-17 é quinta: próxima quarta = 23/12; próximo resumo = 01/01/2027.
+QUI = datetime(2026, 12, 17, 10, 0, tzinfo=BRT)
+SEX = datetime(2026, 12, 18, 10, 0, tzinfo=BRT)
+
+
+def ct(n=1, objeto="Análises laboratoriais de água potável", enc=None, **kw):
+    base = dict(
+        id_controle=f"11222333000181-1-{n:06d}/2026", cnpj="11222333000181",
+        ano=2026, sequencial=n, orgao="SAAE Divinópolis", municipio_ibge="3122306",
+        municipio_nome="Divinópolis", objeto=objeto,
+        data_publicacao=QUI - timedelta(days=1),
+        data_encerramento=enc or datetime(2027, 1, 20, 9, 0, tzinfo=BRT),
+        situacao="Divulgada no PNCP",
+    )
+    base.update(kw)
+    return Contratacao(**base)
+
+
+class FonteFake:
+    def __init__(self, itens, nome="PNCP", erro=None):
+        self.nome, self.itens, self.erro = nome, list(itens), erro
+
+    def listar(self, hoje):
+        yield from self.itens
+        if self.erro:
+            raise self.erro
+
+
+class PNCPFake:
+    """buscar: id em `atual` -> valor dado (None = removida); senão ct(n) inalterada."""
+
+    def __init__(self, atual=None, arquivos=()):
+        self.atual = atual or {}
+        self.arquivos = list(arquivos)
+        self.buscados = []
+
+    def buscar(self, id_controle):
+        self.buscados.append(id_controle)
+        if id_controle in self.atual:
+            return self.atual[id_controle]
+        return ct(int(id_controle.split("-")[2].split("/")[0]))
+
+    def listar_arquivos(self, c):
+        return self.arquivos
+
+
+class EmailerFake:
+    def __init__(self):
+        self.enviados = []
+
+    def enviar(self, assunto, html):
+        self.enviados.append((assunto, html))
+
+
+def resumo_ia(relevancia=8, categorias=("ambiental",)):
+    return ResumoIA(
+        categorias=list(categorias), relevancia=relevancia, objeto_resumido="x",
+        motivo="m", fonte_texto="objeto",
+        exigencias=[ItemAderencia(exigencia="coleta", tipo="servico", status="atende")],
+    )
+
+
+@pytest.fixture
+def ia(monkeypatch):
+    """Relevância por id_controle (padrão 8); None simula falha da IA."""
+    notas: dict[str, int | None] = {}
+    chamadas: list[str] = []
+
+    def fake(c, texto, cfg, cliente, perfil):
+        chamadas.append(c.id_controle)
+        nota = notas.get(c.id_controle, 8)
+        return None if nota is None else resumo_ia(nota)
+
+    monkeypatch.setattr(jobs, "ler_edital", fake)
+    fake.notas, fake.chamadas = notas, chamadas
+    return fake
+
+
+def deps(cfg, itens=(), fontes=None, pncp=None, repo=None):
+    return Deps(
+        cfg=cfg, perfil=PerfilLabPlan(), municipios=MUNICIPIOS,
+        fontes=fontes if fontes is not None else [FonteFake(itens)],
+        pncp=pncp or PNCPFake(), repo=repo or FakeRepo(), ia_cliente=object(),
+        emailer=EmailerFake(), baixar=lambda url: b"", painel_url="https://painel",
+        agora=lambda: QUI,
+    )
+
+
+def get(repo, n):
+    return next(o for o in repo.todas() if o.sequencial == n)
+
+
+def alertas(d):
+    return [e for e in d.emailer.enviados if e[0].startswith("URGENTE")]
+
+
+# --- testes do brief -------------------------------------------------------
+
+def test_mesmo_edital_checagem_e_varredura_um_alerta(cfg, ia):
+    c = ct(1, enc=datetime(2026, 12, 22, 17, 0, tzinfo=BRT))
+    d = deps(cfg, [c])
+    checagem(QUI, d)
+    assert len(alertas(d)) == 1 and get(d.repo, 1).relevancia is None
+    varredura(SEX, d)
+    assert len(d.repo.todas()) == 1
+    assert len(alertas(d)) == 1
+    assert get(d.repo, 1).relevancia == 8 and get(d.repo, 1).alertado_em is not None
+
+
+def test_adiado_atualiza_data(cfg, ia):
+    repo = FakeRepo()
+    d = deps(cfg, [ct(1)], repo=repo)
+    checagem(QUI, d)
+    nova = datetime(2027, 2, 10, 9, 0, tzinfo=BRT)
+    pncp = PNCPFake({ct(1).id_controle: ct(1, enc=nova, situacao="Divulgada no PNCP")})
+    d2 = deps(cfg, [], pncp=pncp, repo=repo)
+    varredura(SEX, d2)
+    o = get(repo, 1)
+    assert o.data_encerramento == nova and o.status == "Novo"
+    assert o.municipio_exibicao == "Divinópolis"  # localização preservada
+
+
+def test_revogado_e_vencido_viram_encerrado(cfg, ia):
+    repo = FakeRepo()
+    d = deps(cfg, [ct(1), ct(2), ct(3), ct(4)], repo=repo)
+    checagem(QUI, d)
+    ids = {n: ct(n).id_controle for n in (1, 2, 3, 4)}
+    pncp = PNCPFake({
+        ids[1]: ct(1, situacao="Revogada"),
+        ids[2]: ct(2, enc=datetime(2026, 12, 17, 23, 0, tzinfo=BRT)),  # vence antes de SEX
+        ids[3]: ct(3, situacao="Suspensa"),
+        ids[4]: None,  # removida da fonte
+    })
+    varredura(SEX, deps(cfg, [], pncp=pncp, repo=repo))
+    assert get(repo, 1).status == "Encerrado"
+    assert get(repo, 2).status == "Encerrado"
+    assert get(repo, 3).status == "Novo" and get(repo, 3).situacao == "Suspensa"
+    assert get(repo, 4).status == "Encerrado"
+    assert {o.sequencial for o in repo.abertas()} == {3}
+
+
+def test_relevancia_baixa_descartado_auto_fora_do_resumo(cfg, ia):
+    ia.notas[ct(2).id_controle] = 2
+    d = deps(cfg, [ct(1), ct(2)])
+    varredura(SEX, d)
+    assert get(d.repo, 2).status == "Descartado auto"
+    assert get(d.repo, 2).relevancia == 2
+    assert get(d.repo, 1).status == "Novo"
+    d.emailer.enviados.clear()
+    resumo(datetime(2027, 1, 1, 7, 0, tzinfo=BRT), d)
+    (assunto, html), = d.emailer.enviados
+    assert "(1 oportunidades)" in assunto
+
+
+def test_fonte_falha_registra_erro_e_continua(cfg, ia):
+    falha = FonteFake([ct(1)], nome="COPASA", erro=FonteIndisponivel("fora do ar"))
+    ok = FonteFake([ct(2)])
+    d = deps(cfg, fontes=[falha, ok])
+    codigo = varredura(SEX, d)
+    assert codigo == 0
+    assert {o.sequencial for o in d.repo.todas()} == {1, 2}  # mantém o que já veio
+    ex, = d.repo.execucoes
+    assert ex["tipo"] == "varredura" and ex["novos"] == 2
+    assert any("COPASA" in e and "fora do ar" in e for e in ex["erros"])
+
+
+def test_todas_fontes_falham_sai_com_erro(cfg, ia):
+    d = deps(cfg, fontes=[FonteFake([], erro=FonteIndisponivel("x"))])
+    assert checagem(QUI, d) == 1
+    assert d.repo.execucoes[0]["erros"]
+
+
+def test_resumo_so_novos_desde_ultimo_envio(cfg, ia):
+    repo = FakeRepo()
+    d = deps(cfg, [ct(1), ct(2)], repo=repo)
+    varredura(SEX, d)
+    repo.registrar_envio("resumo", 2)
+    repo.atualizar(ct(2).id_controle, status="Interesse")
+    marco = repo.ultimo_envio("resumo")
+    varredura(SEX, deps(cfg, [ct(3)], repo=repo))
+    assert get(repo, 3).criado_em > marco
+    d3 = deps(cfg, repo=repo)
+    resumo(datetime(2027, 1, 1, 7, 0, tzinfo=BRT) - timedelta(days=2), d3)
+    (assunto, html), = d3.emailer.enviados
+    assert "(2 oportunidades)" in assunto  # ct3 (novo) + ct2 (Interesse); ct1 não
+    assert repo.envios[-1]["qtd"] == 2
+
+
+# --- testes adicionais ------------------------------------------------------
+
+def test_alerta_limite_proxima_quarta_na_checagem(cfg, ia):
+    antes = ct(1, enc=datetime(2026, 12, 22, 23, 59, tzinfo=BRT))   # < qua 23/12 00:00
+    depois = ct(2, enc=datetime(2026, 12, 23, 0, 0, tzinfo=BRT))    # = qua 00:00 -> não
+    vencido = ct(3, enc=datetime(2026, 12, 17, 9, 0, tzinfo=BRT))   # já passou
+    sem_prazo = ct(4)
+    sem_prazo = sem_prazo.model_copy(update={"data_encerramento": None})
+    d = deps(cfg, [antes, depois, vencido, sem_prazo])
+    checagem(QUI, d)
+    (assunto, html), = alertas(d)
+    assert "1 licitação" in assunto
+    assert get(d.repo, 1).alertado_em is not None
+    assert get(d.repo, 2).alertado_em is None
+    assert get(d.repo, 4).alertado_em is None
+
+
+def test_alerta_varredura_ate_proximo_resumo(cfg, ia):
+    antes = ct(1, enc=datetime(2026, 12, 31, 23, 0, tzinfo=BRT))
+    depois = ct(2, enc=datetime(2027, 1, 1, 0, 0, tzinfo=BRT))
+    baixa = ct(3, enc=datetime(2026, 12, 30, 9, 0, tzinfo=BRT))
+    ia.notas[baixa.id_controle] = 1
+    d = deps(cfg, [antes, depois, baixa])
+    varredura(SEX, d)
+    (assunto, html), = alertas(d)
+    assert "1 licitação" in assunto
+    assert get(d.repo, 1).alertado_em is not None
+    assert get(d.repo, 2).alertado_em is None
+    assert get(d.repo, 3).alertado_em is None
+
+
+def test_sem_urgentes_nao_envia_alerta(cfg, ia):
+    d = deps(cfg, [ct(1, enc=datetime(2027, 3, 1, tzinfo=BRT))])
+    checagem(QUI, d)
+    assert d.emailer.enviados == []
+
+
+def test_resumo_exclui_descartado_auto_e_encerrado(cfg, ia):
+    repo = FakeRepo()
+    varredura(SEX, deps(cfg, [ct(1), ct(2), ct(3), ct(4)], repo=repo))
+    repo.atualizar(ct(1).id_controle, status="Descartado auto")
+    repo.atualizar(ct(2).id_controle, status="Encerrado")
+    repo.atualizar(ct(3).id_controle, status="Descartado")
+    d = deps(cfg, repo=repo)
+    resumo(datetime(2026, 12, 20, 7, 0, tzinfo=BRT), d)
+    (assunto, _), = d.emailer.enviados
+    assert "(1 oportunidades)" in assunto
+    assert repo.envios[-1] == {**repo.envios[-1], "tipo": "resumo", "qtd": 1}
+
+
+def test_resumo_vazio_envia_mesmo_assim(cfg, ia):
+    d = deps(cfg)
+    resumo(QUI, d)
+    (assunto, _), = d.emailer.enviados
+    assert "(0 oportunidades)" in assunto
+    assert d.repo.envios[0]["qtd"] == 0
+
+
+def test_proposta_enviada_nao_muda_quando_vence(cfg, ia):
+    repo = FakeRepo()
+    checagem(QUI, deps(cfg, [ct(1), ct(2)], repo=repo))
+    repo.atualizar(ct(1).id_controle, status="Proposta enviada")
+    repo.atualizar(ct(2).id_controle, status="Interesse")
+    depois = datetime(2027, 1, 25, 10, 0, tzinfo=BRT)  # após o encerramento (20/01)
+    pncp = PNCPFake({ct(1).id_controle: ct(1), ct(2).id_controle: ct(2)})
+    varredura(depois, deps(cfg, [], pncp=pncp, repo=repo))
+    assert get(repo, 1).status == "Proposta enviada"
+    assert get(repo, 2).status == "Encerrado"
+
+
+def test_checagem_ignora_publicados_ha_mais_de_7_dias_e_fora_da_regiao(cfg, ia):
+    velho = ct(1, data_publicacao=QUI - timedelta(days=8))
+    sem_data = ct(2, data_publicacao=None)
+    fora = ct(3, municipio_ibge="3170206", municipio_nome="Uberlândia", objeto="Análises de água")
+    irrelevante = ct(4, objeto="Aquisição de pneus")
+    d = deps(cfg, [velho, sem_data, fora, irrelevante])
+    checagem(QUI, d)
+    assert {o.sequencial for o in d.repo.todas()} == {2}
+    assert get(d.repo, 2).categorias == ["agua"] and get(d.repo, 2).relevancia is None
+    assert ia.chamadas == []  # checagem não usa IA
+
+
+def test_ia_falha_mantem_relevancia_nula_e_continua(cfg, ia):
+    ia.notas[ct(1).id_controle] = None
+    d = deps(cfg, [ct(1), ct(2)])
+    assert varredura(SEX, d) == 0
+    assert get(d.repo, 1).relevancia is None and get(d.repo, 1).status == "Novo"
+    assert get(d.repo, 2).relevancia == 8
+    assert get(d.repo, 2).aderencia_faixa == "Alta" and get(d.repo, 2).aderencia_pct == 100
+    assert get(d.repo, 2).categorias == ["ambiental"]  # IA sobrepõe palavras-chave
+    assert isinstance(get(d.repo, 2).resumo_ia["exigencias"], list)
+    # nova checagem não apaga as categorias da IA
+    checagem(SEX, deps(cfg, [ct(2)], repo=d.repo))
+    assert get(d.repo, 2).categorias == ["ambiental"]
+
+
+def test_excecao_por_item_registrada_e_segue(cfg, ia, monkeypatch):
+    def quebra(arquivos, baixar, max_chars):
+        raise RuntimeError("pdf quebrado")
+
+    monkeypatch.setattr(jobs, "extrair_texto", quebra)
+    arq = Arquivo(nome="edital.pdf", url="https://x/edital.pdf")
+    d = deps(cfg, [ct(1), ct(2)], pncp=PNCPFake(arquivos=[arq]))
+    assert varredura(SEX, d) == 0
+    erros = d.repo.execucoes[0]["erros"]
+    assert sum("pdf quebrado" in e for e in erros) == 2  # um por item, segue adiante
+    assert get(d.repo, 1).relevancia is None
+
+
+def test_cli_parse(monkeypatch):
+    chamado = {}
+    class D:
+        agora = staticmethod(lambda: QUI)
+
+    monkeypatch.setattr(jobs, "montar_deps", D)
+    monkeypatch.setattr(jobs, "checagem", lambda hoje, d: chamado.setdefault("ok", (hoje, d)) and 0)
+    assert jobs.main(["checagem"]) == 0
+    assert isinstance(chamado["ok"][1], D) and chamado["ok"][0] == QUI
+    with pytest.raises(SystemExit):
+        jobs.main(["outro"])
+
+
+def test_alerta_ignora_status_do_dono(cfg, ia):
+    repo = FakeRepo()
+    enc = datetime(2026, 12, 22, 17, 0, tzinfo=BRT)
+    repo.upsert(jobs._oportunidade(ct(1, enc=enc), deps(cfg)).model_copy(
+        update={"status": "Proposta enviada"}))
+    d = deps(cfg, [ct(1, enc=enc)], repo=repo)
+    checagem(QUI, d)
+    assert alertas(d) == [] and get(repo, 1).alertado_em is None
