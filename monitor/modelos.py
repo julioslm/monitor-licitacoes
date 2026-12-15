@@ -2,7 +2,7 @@
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class Contratacao(BaseModel):
@@ -33,3 +33,26 @@ class Arquivo(BaseModel):
 class TextoEdital(BaseModel):
     texto: str
     fonte: Literal["pdf", "ocr", "objeto"]
+
+
+class ItemAderencia(BaseModel):
+    exigencia: str
+    tipo: Literal["servico", "habilitacao", "acreditacao", "registro", "equipamento", "outro"]
+    status: Literal["atende", "parcial", "nao_atende", "verificar"]
+    nota: str = ""
+
+
+class ResumoIA(BaseModel):
+    categorias: list[Literal["agua", "licenciamento", "ambiental"]] = Field(default_factory=list)
+    relevancia: int = Field(ge=0, le=10)
+    objeto_resumido: str
+    valor_estimado: float | None = None
+    data_encerramento: datetime | None = None
+    vigencia: str | None = None
+    servicos: list[str] = Field(default_factory=list)
+    habilitacao_tecnica: list[str] = Field(default_factory=list)
+    documentos: list[str] = Field(default_factory=list)
+    plataforma: str | None = None
+    motivo: str
+    fonte_texto: Literal["pdf", "ocr", "objeto"]
+    exigencias: list[ItemAderencia] = Field(default_factory=list)
