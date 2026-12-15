@@ -16,6 +16,14 @@ class PncpConfig(BaseModel):
     modalidades: list[int] = Field(default_factory=list)
 
 
+class CopasaConfig(BaseModel):
+    ativo: bool = False
+    url: str = ""
+    seletores: dict[str, str] = Field(default_factory=lambda: {
+        "item": "tr.licitacao", "numero": "td.numero", "objeto": "td.objeto",
+        "data": "td.data", "link": "a"})
+
+
 class Config(BaseModel):
     uf: str
     centro: Centro
@@ -24,6 +32,7 @@ class Config(BaseModel):
     palavras: dict[str, list[str]]
     exclusoes: list[str] = Field(default_factory=list)
     pncp: PncpConfig = Field(default_factory=PncpConfig)
+    copasa: CopasaConfig = Field(default_factory=CopasaConfig)
     perfil_laboratorio: str
     ia_modelo: str
     ia_max_chars: int = 60000

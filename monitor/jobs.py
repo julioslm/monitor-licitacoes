@@ -17,6 +17,7 @@ import httpx
 
 from monitor.aderencia import calcular_aderencia
 from monitor.config import Config, PerfilLabPlan, carregar_config, carregar_perfil
+from monitor.copasa import FonteCOPASA
 from monitor.edital import extrair_texto
 from monitor.emailer import Emailer, render_alerta, render_resumo
 from monitor.ia import criar_cliente, ler_edital
@@ -322,9 +323,12 @@ def baixar(url: str) -> bytes:
 def montar_deps() -> Deps:
     cfg = carregar_config()
     pncp = PNCP(cfg)
+    fontes: list[Fonte] = [FontePNCP(pncp, cfg.uf)]
+    if cfg.copasa.ativo:
+        fontes.append(FonteCOPASA(cfg.copasa))
     return Deps(
         cfg=cfg, perfil=carregar_perfil(), municipios=carregar_municipios(),
-        fontes=[FontePNCP(pncp, cfg.uf)], pncp=pncp,
+        fontes=fontes, pncp=pncp,
         repo=SupabaseRepo(os.environ["SUPABASE_URL"], os.environ["SUPABASE_SERVICE_KEY"]),
         ia_cliente=criar_cliente(), emailer=Emailer.do_ambiente(), baixar=baixar,
         painel_url=os.environ.get("PAINEL_URL", ""),

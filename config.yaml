@@ -80,6 +80,17 @@ exclusoes:
 pncp:
   modalidades: [4, 5, 6, 7, 8, 12]   # confirmar no Swagger do PNCP
 
+# Fonte COPASA: seletores sintéticos — validar com o HTML real antes de ativar.
+copasa:
+  ativo: false
+  url: "<placeholder: URL da página de licitações abertas da COPASA – confirmar>"
+  seletores:
+    item: "tr.licitacao"
+    numero: "td.numero"
+    objeto: "td.objeto"
+    data: "td.data"
+    link: "a"
+
 ia_modelo: "claude-haiku-5-5"
 ia_max_chars: 60000
 
