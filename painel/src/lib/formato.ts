@@ -36,3 +36,9 @@ export const NOME_CATEGORIA: Record<string, string> = {
   licenciamento: "Licenciamento",
   ambiental: "Meio ambiente",
 };
+
+/** Só links http(s) viram href; qualquer outro esquema (javascript:, data:...) é descartado. */
+export function linkSeguro(url: string | null | undefined): string | null {
+  const u = (url ?? "").trim();
+  return /^https?:\/\//i.test(u) ? u : null;
+}

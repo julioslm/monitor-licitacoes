@@ -107,6 +107,8 @@ export function filtrar(ops: Oportunidade[], f: Filtros, agora: Date): Oportunid
     .filter((o) => {
       if (f.status === "ativos") {
         if (STATUS_INATIVOS.includes(o.status)) return false;
+        const d = diasRestantes(o.data_encerramento, agora);
+        if (d !== null && d < 0) return false; // prazo já vencido
       } else if (f.status !== "todos" && o.status !== f.status) return false;
       if (f.categoria !== "todas" && !o.categorias.includes(f.categoria)) return false;
       if (f.aderencia !== "todas" && faixaDe(o) !== f.aderencia) return false;

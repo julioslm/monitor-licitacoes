@@ -3,6 +3,7 @@ import type { Session } from "@supabase/supabase-js";
 import { supabase } from "./lib/supabase";
 import { cidadeDe, contadores, filtrar, type Filtros as F, type Oportunidade, type Status } from "./lib/filtros";
 import { dataHora } from "./lib/formato";
+import { carregarPaginado, gravou } from "./lib/dados";
 import Login from "./components/Login";
 import Contadores from "./components/Contadores";
 import Filtros from "./components/Filtros";
@@ -12,6 +13,8 @@ import Detalhe from "./components/Detalhe";
 const COLUNAS =
   "id_controle,orgao,municipio_exibicao,municipio_nome,dist_km,regional,categorias,objeto,valor_estimado,modalidade," +
   "data_encerramento,link_origem,relevancia,resumo_ia,aderencia_pct,aderencia_faixa,status,anotacoes";
+
+const ERRO_SEM_LINHAS = "Não foi possível salvar (sem permissão?)";
 
 const FILTRO_INICIAL: F = { categoria: "todas", aderencia: "todas", soPrazoCurto: false, status: "ativos", busca: "" };
 
@@ -23,13 +26,15 @@ function Painel({ onSair }: { onSair: () => void }) {
   const [f, setF] = useState<F>(FILTRO_INICIAL);
   const [selId, setSelId] = useState<string | null>(null);
   const [erroStatus, setErroStatus] = useState("");
+  const [salvandoStatus, setSalvandoStatus] = useState(false);
   const [agora] = useState(() => new Date());
 
   useEffect(() => {
     (async () => {
-      const { data, error } = await supabase.from("oportunidades").select(COLUNAS);
+      const { data, error } = await carregarPaginado((ini, fim) =>
+        supabase.from("oportunidades").select(COLUNAS).order("id_controle").range(ini, fim));
       if (error) setErroCarga("Não foi possível carregar as oportunidades.");
-      else setOps((data ?? []) as unknown as Oportunidade[]);
+      else setOps(data as unknown as Oportunidade[]);
       setCarregando(false);
       const ex = await supabase.from("execucoes").select("inicio").order("inicio", { ascending: false }).limit(1);
       setUltima(ex.data?.[0]?.inicio ?? null);
@@ -42,20 +47,23 @@ function Painel({ onSair }: { onSair: () => void }) {
   const sel = ops.find((o) => o.id_controle === selId) ?? null;
 
   const mudarStatus = useCallback(async (id: string, novo: Status) => {
+    if (salvandoStatus) return;
     setErroStatus("");
     const anterior = ops.find((o) => o.id_controle === id)?.status;
     if (!anterior) return;
+    setSalvandoStatus(true);
     setOps((l) => l.map((o) => (o.id_controle === id ? { ...o, status: novo } : o)));
-    const { error } = await supabase.from("oportunidades").update({ status: novo }).eq("id_controle", id);
-    if (error) {
+    const r = await supabase.from("oportunidades").update({ status: novo }).eq("id_controle", id).select("id_controle");
+    if (!gravou(r)) {
       setOps((l) => l.map((o) => (o.id_controle === id ? { ...o, status: anterior } : o)));
-      setErroStatus("Não foi possível salvar o status. Tente novamente.");
+      setErroStatus(r.error ? "Não foi possível salvar o status. Tente novamente." : ERRO_SEM_LINHAS);
     }
-  }, [ops]);
+    setSalvandoStatus(false);
+  }, [ops, salvandoStatus]);
 
   const salvarAnotacoes = useCallback(async (id: string, texto: string) => {
-    const { error } = await supabase.from("oportunidades").update({ anotacoes: texto }).eq("id_controle", id);
-    if (error) return false;
+    const r = await supabase.from("oportunidades").update({ anotacoes: texto }).eq("id_controle", id).select("id_controle");
+    if (!gravou(r)) return false;
     setOps((l) => l.map((o) => (o.id_controle === id ? { ...o, anotacoes: texto } : o)));
     return true;
   }, []);
@@ -85,7 +93,7 @@ function Painel({ onSair }: { onSair: () => void }) {
             <CartaoOportunidade key={o.id_controle} o={o} agora={agora} selecionado={o.id_controle === selId} onSelecionar={() => { setSelId(o.id_controle); setErroStatus(""); }} />
           ))}
         </section>
-        <Detalhe o={sel} onStatus={mudarStatus} onAnotacoes={salvarAnotacoes} erro={erroStatus} />
+        <Detalhe o={sel} onStatus={mudarStatus} onAnotacoes={salvarAnotacoes} erro={erroStatus} salvandoStatus={salvandoStatus} />
       </div>
     </div>
   );

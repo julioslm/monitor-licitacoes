@@ -13,7 +13,7 @@ export default function Login() {
     setEnviando(true);
     const { error } = await supabase.auth.signInWithOtp({
       email: email.trim(),
-      options: { emailRedirectTo: window.location.origin + window.location.pathname },
+      options: { shouldCreateUser: false, emailRedirectTo: window.location.origin + import.meta.env.BASE_URL },
     });
     setEnviando(false);
     if (error) setErro("Não foi possível enviar o link. Tente novamente.");

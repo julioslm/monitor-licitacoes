@@ -46,6 +46,15 @@ describe("filtrar", () => {
   it("ativos exclui descartados e encerrados; ordena por encerramento, nulos por último", () => {
     expect(ids(filtrar(ops, F, AGORA))).toEqual(["b", "g", "a", "c"]);
   });
+  it("ativos também esconde prazo já vencido (dias restantes < 0); hoje continua", () => {
+    const com = [
+      ...ops,
+      op({ id_controle: "v", data_encerramento: "2026-12-10T13:00:00Z" }),
+      op({ id_controle: "h", data_encerramento: "2026-12-15T13:00:00Z" }),
+    ];
+    expect(ids(filtrar(com, F, AGORA))).toEqual(["h", "b", "g", "a", "c"]);
+    expect(ids(filtrar(com, { ...F, status: "todos" }, AGORA))).toContain("v");
+  });
   it("status individual e todos", () => {
     expect(ids(filtrar(ops, { ...F, status: "Descartado auto" }, AGORA))).toEqual(["e"]);
     expect(ids(filtrar(ops, { ...F, status: "todos" }, AGORA)).length).toBe(7);

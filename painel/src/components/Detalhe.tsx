@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { cidadeDe, faixaDe, STATUS_DEFINIVEIS, type ItemAderencia, type Oportunidade, type Status } from "../lib/filtros";
-import { dataHora, distancia, moeda } from "../lib/formato";
+import { dataHora, distancia, linkSeguro, moeda } from "../lib/formato";
 import { seloAderencia } from "./CartaoOportunidade";
 
 const ROTULO_STATUS_ITEM: Record<ItemAderencia["status"], string> = {
@@ -12,9 +12,10 @@ interface Props {
   onStatus: (id: string, s: Status) => void;
   onAnotacoes: (id: string, texto: string) => Promise<boolean>;
   erro: string;
+  salvandoStatus?: boolean;
 }
 
-export default function Detalhe({ o, onStatus, onAnotacoes, erro }: Props) {
+export default function Detalhe({ o, onStatus, onAnotacoes, erro, salvandoStatus = false }: Props) {
   const [nota, setNota] = useState("");
   const [salvo, setSalvo] = useState(false);
   const [erroNota, setErroNota] = useState(false);
@@ -33,6 +34,7 @@ export default function Detalhe({ o, onStatus, onAnotacoes, erro }: Props) {
   const r = o.resumo_ia;
   const dist = distancia(o);
   const exigencias = r?.exigencias ?? [];
+  const link = linkSeguro(o.link_origem);
   const somenteLeitura = o.status === "Descartado auto" || o.status === "Encerrado";
 
   async function salvarNota() {
@@ -61,13 +63,13 @@ export default function Detalhe({ o, onStatus, onAnotacoes, erro }: Props) {
       </dl>
 
       <div className="acoes">
-        {o.link_origem ? (
+        {link ? (
           <>
-            <a className="btn-primario" href={o.link_origem} target="_blank" rel="noopener noreferrer">Ver edital (PDF)</a>
-            <a className="btn-secundario" href={o.link_origem} target="_blank" rel="noopener noreferrer">Abrir no PNCP</a>
+            <a className="btn-primario" href={link} target="_blank" rel="noopener noreferrer">Ver edital (PDF)</a>
+            <a className="btn-secundario" href={link} target="_blank" rel="noopener noreferrer">Abrir no PNCP</a>
           </>
         ) : (
-          <span className="sub">Sem link de origem.</span>
+          <span className="sub">link indisponível</span>
         )}
       </div>
 
@@ -100,7 +102,7 @@ export default function Detalhe({ o, onStatus, onAnotacoes, erro }: Props) {
         {somenteLeitura && <p className="sub">Status automático: <strong>{o.status}</strong></p>}
         <div className="linha-pilulas" role="group" aria-labelledby="lbl-status">
           {STATUS_DEFINIVEIS.map((s) => (
-            <button key={s} type="button" className="pilula" aria-pressed={o.status === s} onClick={() => o.status !== s && onStatus(o.id_controle, s)}>{s}</button>
+            <button key={s} type="button" className="pilula" aria-pressed={o.status === s} disabled={salvandoStatus} onClick={() => o.status !== s && onStatus(o.id_controle, s)}>{s}</button>
           ))}
         </div>
         {erro && <p className="erro" role="alert">{erro}</p>}
@@ -115,7 +117,7 @@ export default function Detalhe({ o, onStatus, onAnotacoes, erro }: Props) {
           onBlur={salvarNota}
         />
         <span className="salvo" role="status" aria-live="polite">{salvo ? "Salvo" : ""}</span>
-        {erroNota && <p className="erro" role="alert">Não foi possível salvar a anotação.</p>}
+        {erroNota && <p className="erro" role="alert">Não foi possível salvar (sem permissão?)</p>}
       </div>
     </aside>
   );
