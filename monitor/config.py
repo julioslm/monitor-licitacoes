@@ -24,6 +24,14 @@ class CopasaConfig(BaseModel):
         "data": "td.data", "link": "a"})
 
 
+TERMOS_FORTES_PADRAO = [
+    "análise de água", "análises de água", "potabilidade", "Portaria GM/MS 888",
+    "Portaria 888", "efluente", "efluentes", "monitoramento ambiental",
+    "qualidade do ar", "ruído ambiental", "licenciamento ambiental",
+    "laboratório", "análises laboratoriais",
+]
+
+
 class Config(BaseModel):
     uf: str
     centro: Centro
@@ -31,6 +39,8 @@ class Config(BaseModel):
     excluir_municipios: list[str] = Field(default_factory=list)
     palavras: dict[str, list[str]]
     exclusoes: list[str] = Field(default_factory=list)
+    # termos que indicam serviço do laboratório: se algum casa, exclusões não valem
+    termos_fortes: list[str] = Field(default_factory=lambda: list(TERMOS_FORTES_PADRAO))
     pncp: PncpConfig = Field(default_factory=PncpConfig)
     copasa: CopasaConfig = Field(default_factory=CopasaConfig)
     perfil_laboratorio: str

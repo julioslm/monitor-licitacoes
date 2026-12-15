@@ -62,6 +62,24 @@ palavras:
     - estudos hidrogeológicos
     - estudo ambiental
 
+# Termos fortes: se algum aparece no objeto, as exclusões abaixo são ignoradas
+# (ex.: "análise de água na rede de distribuição" continua relevante).
+termos_fortes:
+  - análise de água
+  - análises de água
+  - potabilidade
+  - Portaria GM/MS 888
+  - Portaria 888
+  - efluente
+  - efluentes
+  - monitoramento ambiental
+  - qualidade do ar
+  - ruído ambiental
+  - licenciamento ambiental
+  - laboratório
+  - análises laboratoriais
+
+# Exclusões: descartam o objeto, salvo se houver termo forte.
 exclusoes:
   - água mineral
   - garrafão

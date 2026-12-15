@@ -33,11 +33,13 @@ def _casa(termo: str, original: str, normalizado: str) -> bool:
 def classificar(texto: str, cfg: Config) -> set[str]:
     """Categorias que casam com o texto; vazio = irrelevante.
 
-    Qualquer termo de exclusão presente zera o resultado.
+    Um termo de exclusão zera o resultado, exceto quando algum termo forte
+    (serviço típico do laboratório) também está presente.
     """
     original = _sem_acento(texto or "")
     normalizado = original.lower()
-    if any(_casa(t, original, normalizado) for t in cfg.exclusoes):
+    forte = any(_casa(t, original, normalizado) for t in cfg.termos_fortes)
+    if not forte and any(_casa(t, original, normalizado) for t in cfg.exclusoes):
         return set()
     return {
         cat

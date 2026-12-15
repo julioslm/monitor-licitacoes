@@ -33,3 +33,17 @@ def test_sigla_minuscula_nao_casa(cfg):
     assert classificar("estação de tratamento ete", cfg) == set()
     assert classificar("planeta", cfg) == set()
     assert classificar("Construção de rede de água", cfg) == set()
+
+
+@pytest.mark.parametrize("objeto,categoria", [
+    ("coleta e análise de água na rede de distribuição conforme Portaria GM/MS 888", "agua"),
+    ("Monitoramento ambiental das obras de pavimentação", "ambiental"),
+    ("análise de água do hidrômetro de entrada", "agua"),
+])
+def test_termo_forte_vence_exclusao(objeto, categoria, cfg):
+    assert categoria in classificar(objeto, cfg)
+
+
+def test_termos_fortes_default_vazio_mantem_exclusao(cfg):
+    sem_fortes = cfg.model_copy(update={"termos_fortes": []})
+    assert classificar("Monitoramento ambiental das obras de pavimentação", sem_fortes) == set()
