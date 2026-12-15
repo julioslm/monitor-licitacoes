@@ -1,0 +1,85 @@
+uf: MG
+centro:
+  nome: Divinópolis
+  codigo_ibge: "3122306"
+  lat: -20.1446
+  lon: -44.8912
+raio_km: 200
+excluir_municipios: []   # nomes de municípios a tirar da lista (ex.: região metropolitana de BH)
+
+palavras:
+  agua:
+    - análise de água
+    - análises laboratoriais
+    - potabilidade
+    - água potável
+    - qualidade da água
+    - físico-química
+    - bacteriológica
+    - efluente
+    - esgoto
+    - ETA
+    - ETE
+    - manancial
+    - mananciais
+    - Portaria GM/MS 888
+    - amostragem
+    - coleta de amostras
+  licenciamento:
+    - licenciamento ambiental
+    - licença prévia
+    - licença de instalação
+    - licença de operação
+    - LAS
+    - LAC
+    - EIA/RIMA
+    - RCA
+    - PCA
+    - regularização ambiental
+    - renovação de licença
+    - SEMAD
+    - FEAM
+    - SUPRAM
+  ambiental:
+    - monitoramento ambiental
+    - qualidade do ar
+    - ruído
+    - solo
+    - águas subterrâneas
+    - efluentes atmosféricos
+    - outorga
+    - IGAM
+    - PRAD
+    - PGRS
+    - inventário florestal
+    - CAR
+    - consultoria ambiental
+    - assessoria ambiental
+    - estudo hidrogeológico
+    - estudos hidrogeológicos
+    - estudo ambiental
+
+exclusoes:
+  - água mineral
+  - garrafão
+  - galão
+  - caminhão-pipa
+  - hidrômetro
+  - rede de distribuição
+  - pavimentação
+  - aquisição de água
+
+pncp:
+  modalidades: [4, 5, 6, 7, 8, 12]   # confirmar no Swagger do PNCP
+
+ia_modelo: "claude-haiku-5-5"
+ia_max_chars: 60000
+
+perfil_laboratorio: >-
+  LabPlan é um laboratório ambiental que presta serviços de monitoramento de
+  efluentes líquidos, água, esgoto, qualidade do ar e ruído, além de qualquer
+  serviço que exija monitoramento ambiental. Esses temas têm relevância alta;
+  licenciamento e demais áreas ambientais têm relevância média, pois o
+  monitoramento costuma vir junto. As credenciais (ISO 17025 etc.) ainda não
+  foram informadas: mostre as exigências de habilitação, mas não descarte
+  edital por causa delas.

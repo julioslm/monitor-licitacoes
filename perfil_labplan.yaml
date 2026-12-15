@@ -1,0 +1,12 @@
+servicos:
+  - monitoramento de efluentes líquidos
+  - água
+  - esgoto
+  - qualidade do ar
+  - ruído
+  - monitoramento ambiental em geral
+acreditacoes: []             # a informar pelo LabPlan
+parametros_acreditados: []   # a informar pelo LabPlan
+registros: []                # a informar pelo LabPlan (CRQ/CREA)
+equipamentos: []             # a informar pelo LabPlan
+observacoes: ""              # a informar pelo LabPlan
