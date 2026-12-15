@@ -10,6 +10,9 @@ excluir_municipios: []   # nomes de municípios a tirar da lista (ex.: região m
 palavras:
   agua:
     - análise de água
+    - análises de água
+    - água bruta
+    - água tratada
     - análises laboratoriais
     - potabilidade
     - água potável
@@ -68,6 +71,10 @@ exclusoes:
   - rede de distribuição
   - pavimentação
   - aquisição de água
+  - obra
+  - execução de rede
+  - implantação de rede
+  - construção
 
 pncp:
   modalidades: [4, 5, 6, 7, 8, 12]   # confirmar no Swagger do PNCP
