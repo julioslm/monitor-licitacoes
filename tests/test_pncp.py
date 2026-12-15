@@ -147,7 +147,7 @@ def test_pausa_entre_chamadas(cfg):
         respx.get(URL_PROPOSTA).mock(side_effect=lambda r: httpx.Response(
             200, json=ler(f"pncp_proposta_p{r.url.params['pagina']}.json")))
         list(pncp.listar_abertas("MG", date(2026, 12, 31)))
-    assert pausas and all(p >= 0.5 for p in pausas)
+    assert pausas and all(p >= 1.0 for p in pausas)
 
 
 def _pagina(itens):
@@ -203,3 +203,47 @@ def test_todas_modalidades_falham_levanta(cfg):
     with pytest.raises(FonteIndisponivel):
         list(pncp.listar_abertas("MG", date(2026, 12, 31)))
     assert len(pncp.erros) == 2
+
+
+@respx.mock
+def test_link_sem_esquema_ganha_https(pncp):
+    respx.get(URL_PROPOSTA).mock(side_effect=lambda r: httpx.Response(
+        200, json=ler(f"pncp_proposta_p{r.url.params['pagina']}.json")))
+    itens = list(pncp.listar_abertas("MG", date(2026, 12, 31)))
+    assert itens[0].link_origem == "https://app2.licitardigital.com.br/pesquisa/23940"
+
+
+def _pncp_com_pausas(cfg):
+    cfg.pncp.modalidades = [6]
+    pausas = []
+    return PNCP(cfg, sleep=pausas.append), pausas
+
+
+@respx.mock
+def test_429_duas_vezes_depois_ok_usa_backoff(cfg):
+    pncp, pausas = _pncp_com_pausas(cfg)
+    respx.get(URL_PROPOSTA).mock(side_effect=[
+        httpx.Response(429), httpx.Response(429),
+        httpx.Response(200, json=ler("pncp_proposta_p2.json"))])
+    assert len(list(pncp.listar_abertas("MG", date(2026, 12, 31)))) == 1
+    assert pausas[1:3] == [5, 10]
+
+
+@respx.mock
+def test_429_respeita_retry_after(cfg):
+    pncp, pausas = _pncp_com_pausas(cfg)
+    respx.get(URL_PROPOSTA).mock(side_effect=[
+        httpx.Response(429, headers={"Retry-After": "7"}),
+        httpx.Response(200, json=ler("pncp_proposta_p2.json"))])
+    list(pncp.listar_abertas("MG", date(2026, 12, 31)))
+    assert 7 in pausas
+
+
+@respx.mock
+def test_429_seis_vezes_levanta(cfg):
+    pncp, pausas = _pncp_com_pausas(cfg)
+    rota = respx.get(URL_PROPOSTA).mock(return_value=httpx.Response(429))
+    with pytest.raises(FonteIndisponivel):
+        list(pncp.listar_abertas("MG", date(2026, 12, 31)))
+    assert rota.call_count == 6
+    assert pausas[1:] == [5, 10, 20, 40, 60]

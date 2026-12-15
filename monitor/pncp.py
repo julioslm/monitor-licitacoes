@@ -22,7 +22,8 @@ BASE_PNCP = "https://pncp.gov.br/api/pncp"
 TZ = ZoneInfo("America/Sao_Paulo")
 USER_AGENT = "monitor-licitacoes/1.0"
 TENTATIVAS = 3
-PAUSA = 0.5
+TENTATIVAS_429 = 6
+BACKOFF_429 = (5, 10, 20, 40, 60)
 MAX_PAGINAS = 200  # trava de segurança contra paginação infinita
 TAMANHO_PAGINA = 50
 log = logging.getLogger("monitor.pncp")
@@ -47,7 +48,11 @@ def _contratacao(d: dict) -> Contratacao:
     org = d.get("orgaoEntidade") or {}
     uni = d.get("unidadeOrgao") or {}
     cnpj, ano, seq = org.get("cnpj"), d.get("anoCompra"), d.get("sequencialCompra")
-    link = d.get("linkSistemaOrigem") or f"https://pncp.gov.br/app/editais/{cnpj}/{ano}/{seq}"
+    link = (d.get("linkSistemaOrigem") or "").strip()
+    if not link:
+        link = f"https://pncp.gov.br/app/editais/{cnpj}/{ano}/{seq}"
+    elif "://" not in link:
+        link = "https://" + link
     valor = d.get("valorTotalEstimado")
     return Contratacao(
         id_controle=d["numeroControlePNCP"],
@@ -75,23 +80,41 @@ class PNCP:
         self.client = client or httpx.Client(
             timeout=30, headers={"User-Agent": USER_AGENT}, follow_redirects=True)
         self._sleep = sleep
+        self.pausa = cfg.pncp.pausa_s
         self.erros: list[str] = []  # falhas por modalidade da última listar_abertas
 
     def _get(self, url: str, params: dict | None = None) -> httpx.Response:
-        """GET com pausa, 3 tentativas e backoff em 5xx/erros de conexão."""
+        """GET com pausa; retenta 5xx/conexão (3x) e 429 (até 6x, Retry-After ou backoff)."""
         ultimo = None
-        for tentativa in range(TENTATIVAS):
-            self._sleep(PAUSA if tentativa == 0 else PAUSA * 2 ** tentativa)
+        espera = self.pausa
+        tentativa = 0
+        while True:
+            self._sleep(espera)
+            espera = self.pausa
+            limite = TENTATIVAS
             try:
                 r = self.client.get(url, params=params)
             except httpx.TransportError as e:
                 ultimo = e
-                continue
-            if r.status_code >= 500:
-                ultimo = f"HTTP {r.status_code}"
-                continue
-            return r
-        raise FonteIndisponivel(f"{url}: {ultimo}")
+            else:
+                if r.status_code == 429:
+                    limite = TENTATIVAS_429
+                    ultimo = "HTTP 429"
+                    try:
+                        espera = float(r.headers["Retry-After"])
+                    except (KeyError, ValueError):
+                        espera = BACKOFF_429[min(tentativa, len(BACKOFF_429) - 1)]
+                elif r.status_code >= 500:
+                    ultimo = f"HTTP {r.status_code}"
+                else:
+                    return r
+            tentativa += 1
+            if ultimo == "HTTP 429":
+                limite = TENTATIVAS_429
+            if tentativa >= limite:
+                raise FonteIndisponivel(f"{url}: {ultimo}")
+            if not (ultimo == "HTTP 429"):
+                espera = self.pausa * 2 ** tentativa
 
     def listar_abertas(self, uf: str, data_final: date) -> Iterator[Contratacao]:
         """Propostas abertas de todas as modalidades.

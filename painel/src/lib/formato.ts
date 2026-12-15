@@ -40,5 +40,8 @@ export const NOME_CATEGORIA: Record<string, string> = {
 /** Só links http(s) viram href; qualquer outro esquema (javascript:, data:...) é descartado. */
 export function linkSeguro(url: string | null | undefined): string | null {
   const u = (url ?? "").trim();
-  return /^https?:\/\//i.test(u) ? u : null;
+  if (/^https?:\/\//i.test(u)) return u;
+  // Links sem esquema (comuns no PNCP): aceita se parecem um host.
+  if (/^[a-z0-9.-]+\.[a-z]{2,}(\/|$)/i.test(u)) return `https://${u}`;
+  return null;
 }

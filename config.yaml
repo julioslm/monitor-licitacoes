@@ -97,6 +97,7 @@ exclusoes:
 
 pncp:
   modalidades: [4, 5, 6, 7, 8, 12]   # confirmar no Swagger do PNCP
+  pausa_s: 1.0                       # pausa base entre chamadas (rate limit do PNCP)
 
 # Fonte COPASA: seletores sintéticos — validar com o HTML real antes de ativar.
 copasa:

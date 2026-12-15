@@ -14,6 +14,7 @@ class Centro(BaseModel):
 
 class PncpConfig(BaseModel):
     modalidades: list[int] = Field(default_factory=list)
+    pausa_s: float = 1.0
 
 
 class CopasaConfig(BaseModel):
