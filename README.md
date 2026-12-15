@@ -1,0 +1,96 @@
+# Monitor de Licitações
+
+## 1. O que o sistema faz
+
+Coletor automático de licitações de monitoramento ambiental (água, efluentes, esgoto, ar, ruído e licenciamento) em Minas Gerais, num raio de 200 km de Divinópolis. Ele busca os editais no PNCP, filtra por palavras-chave, lê o edital com IA (Claude), calcula a aderência ao perfil da LabPlan, grava tudo no Supabase e avisa você por e-mail. Um painel web (GitHub Pages) permite consultar, filtrar e marcar o status de cada oportunidade.
+
+Calendário (horário de Brasília):
+
+| Rotina | Quando | Workflow |
+|---|---|---|
+| Checagem rápida | seg, ter, qui e sex, 07h | `Checagem diária` |
+| Varredura completa | quarta, 06h | `Varredura completa` |
+| Resumo por e-mail | dias 1 e 15, 07h | `Resumo por e-mail` |
+
+## 2. Contas necessárias
+
+Todas gratuitas, exceto o uso da API do Claude (estimativa: poucos reais por mês, pois a IA só lê os editais que passam no filtro de palavras-chave).
+
+1. **GitHub** – hospeda o código, roda as rotinas e publica o painel.
+2. **Supabase** – banco de dados e login do painel.
+3. **Anthropic** – chave de API do Claude (console.anthropic.com).
+4. **Resend** – envio dos e-mails (resend.com).
+
+## 3. Supabase
+
+1. Crie um projeto novo no Supabase.
+2. Abra **SQL Editor**, cole todo o conteúdo de `supabase/migrations/001_init.sql` e execute.
+3. Ainda no SQL Editor, cadastre o e-mail do dono (somente e-mails nesta tabela acessam os dados). Faça isso no Supabase, nunca no repositório:
+   ```sql
+   insert into donos (email) values ('seu-email@exemplo.com');
+   ```
+4. Em **Authentication → Users**, crie o usuário dono (mesmo e-mail) ou use o primeiro login do painel.
+5. Em **Authentication → URL Configuration**, preencha **Site URL** e **Redirect URLs** com a URL do GitHub Pages (`https://SEU-USUARIO.github.io/NOME-DO-REPOSITORIO/`).
+6. Recomendado: depois de criar o usuário dono, desative novos cadastros em **Authentication → Sign In / Providers**, opção **Allow new users to sign up** desligada.
+7. Em **Project Settings → API**, anote: **Project URL**, chave **anon** e chave **service_role** (esta última é secreta: nunca vai para o painel nem para o repositório).
+
+## 4. GitHub
+
+Em **Settings → Secrets and variables → Actions → New repository secret**, crie:
+
+| Secret | Onde obter |
+|---|---|
+| `ANTHROPIC_API_KEY` | console.anthropic.com → API Keys |
+| `SUPABASE_URL` | Supabase → Project Settings → API → Project URL |
+| `SUPABASE_SERVICE_KEY` | Supabase → Project Settings → API → chave `service_role` |
+| `SUPABASE_ANON_KEY` | Supabase → Project Settings → API → chave `anon` (usada só para compilar o painel) |
+| `RESEND_API_KEY` | resend.com → API Keys |
+| `EMAIL_DESTINO` | e-mail que receberá os alertas e resumos |
+| `PAINEL_URL` | URL do painel publicado (`https://SEU-USUARIO.github.io/NOME-DO-REPOSITORIO/`), usada nos links dos e-mails |
+| `EMAIL_REMETENTE` (opcional) | Remetente dos e-mails. O Resend exige domínio verificado para usar remetente próprio. Se vazio, usa `onboarding@resend.dev`, que só entrega para o e-mail da própria conta Resend. |
+
+Depois, em **Settings → Pages**, escolha **Source: GitHub Actions**. O workflow `Painel` publica o painel a cada alteração em `painel/` (ou rode-o manualmente em **Actions**).
+
+## 5. Primeira execução (checklist do dono)
+
+Esta etapa depende das suas contas e chaves e deve ser feita por você:
+
+- [ ] Em **Actions → Varredura completa → Run workflow**, rode manualmente.
+- [ ] No Supabase, abra a tabela `execucoes` e confira que a execução terminou sem erros.
+- [ ] Abra o painel (URL do GitHub Pages) e faça login com o e-mail do dono.
+- [ ] Validar em produção os campos do PNCP: o formato das requisições e respostas foi montado a partir da documentação. Se `execucoes` registrar erros de campos, ajuste `monitor/pncp.py`.
+- [ ] Ajuste palavras-chave e exclusões em `config.yaml` conforme o que apareceu (ruído demais ou de menos) e rode de novo.
+
+## 6. Ajustes do dia a dia
+
+- **`config.yaml`**: raio (km), palavras-chave, exclusões e fontes. Alterações valem na próxima execução.
+- **`perfil_labplan.yaml`**: perfil usado no cálculo da Aderência LabPlan. Preencha acreditações, parâmetros acreditados, registros CRQ/CREA e equipamentos. Listas vazias aparecem como "a informar"; itens marcados como "verificar" na análise indicam o que ainda falta informar. Quanto mais completo, mais confiável a aderência.
+- **COPASA**: a fonte está desativada (`copasa.ativo: false`). Antes de ativar, valide a URL e os seletores com o HTML real do site e só então defina `copasa.ativo: true`.
+
+## 7. Desenvolvimento local
+
+Coletor (Python 3.12):
+
+```bash
+python -m venv .venv && source .venv/bin/activate
+pip install -e ".[dev]"
+pytest
+```
+
+Painel:
+
+```bash
+cd painel
+cp .env.example .env.local   # preencha VITE_SUPABASE_URL e VITE_SUPABASE_ANON_KEY
+npm ci
+npm test
+npm run dev
+```
+
+O OCR (tesseract, pacotes `tesseract-ocr tesseract-ocr-por poppler-utils`) é opcional localmente; os testes e a varredura no GitHub o instalam quando necessário.
+
+## 8. Limitações conhecidas
+
+- O formato do PNCP foi montado pela documentação e precisa ser validado na primeira execução real (item da seção 5).
+- A fonte COPASA está desativada e seus seletores são sintéticos, ainda não conferidos com o site real.
+- FURNAS/Eletrobras e empresas privadas ficam para a fase 2 (exigem cadastro de fornecedor).
