@@ -1,10 +1,11 @@
 # Monitor de Licitações – Análise de Água e Meio Ambiente (Divinópolis +200 km)
 
-Data: 2026-12-14 · Status: aprovado pelo dono (desenho geral), aguardando plano
+Data: 2026-12-14 · Status: aprovado pelo dono – pronto para o plano
 
 ## 1. Intenção (o porquê)
 
-O dono opera (ou atende) um laboratório de análise de água e serviços ambientais e quer
+O dono opera um laboratório de **monitoramento ambiental**: efluentes líquidos, água,
+esgoto, qualidade do ar, ruído e demais serviços que exigem monitoramento ambiental, e e quer
 **não perder nenhuma licitação relevante** na sua região de atuação. Hoje a busca é
 manual, espalhada em dezenas de sites. O sistema deve encontrar os editais
 automaticamente, ler o edital, dizer se vale a pena e mostrar tudo num painel onde o
@@ -23,7 +24,8 @@ dono acompanha cada oportunidade até ganhar ou perder.
      físico-química, bacteriológica, efluentes/esgoto, monitoramento de mananciais, ETA/ETE.
    - 🌿 `licenciamento` – licenciamento ambiental: LP/LI/LO, LAS, LAC, EIA/RIMA, RCA/PCA,
      regularização ambiental junto a SEMAD/FEAM/SUPRAM, renovação de licenças.
-   - 🌎 `ambiental` – áreas afins: monitoramento ambiental, outorga de uso de água (IGAM),
+   - 🌎 `ambiental` – monitoramento ambiental (qualidade do ar, ruído, solo, águas
+     subterrâneas, efluentes atmosféricos) e áreas afins: outorga de uso de água (IGAM),
      PRAD, PGRS, inventário florestal, CAR, consultoria/assessoria ambiental, estudos
      hidrogeológicos, monitoramento de qualidade do ar/solo/ruído.
 4. **Leitura do edital por IA:** baixar o edital (PDF/ZIP), extrair texto (OCR se
@@ -152,7 +154,20 @@ Ordenação padrão: abertas por data de abertura mais próxima.
 HTML simples, uma linha/cartão por oportunidade (mesmos campos do painel), agrupado por
 categoria, com link para o painel e para o edital. Destinatário configurado em secret.
 
-## 7.8 Decisões do autor após revisão (chamadas minhas – o dono pode corrigir)
+## 7.8 Respostas do dono (2026-12-15)
+- **Serviços do laboratório (perfil para a IA):** monitoramento de efluentes líquidos,
+  água, esgoto, qualidade do ar, ruído e qualquer serviço que exija monitoramento
+  ambiental. Esses temas recebem relevância alta; licenciamento e demais áreas
+  ambientais entram com relevância média (o monitoramento costuma vir junto).
+  Credenciais (ISO 17025 etc.) não foram informadas: a IA **mostra** as exigências de
+  habilitação, mas **não descarta** edital por causa delas.
+- **Checagem rápida diária aprovada:** todo dia útil (~07:00 BRT), sem IA, o coletor
+  consulta o PNCP só pelas palavras-chave. Se achar edital novo que encerra antes da
+  próxima varredura de quarta, grava no banco e manda o alerta de urgência na hora
+  (a IA lê esse edital na quarta, ou logo em seguida se o custo permitir). A varredura
+  completa com IA continua às quartas.
+
+## 7.9 Decisões do autor após revisão (chamadas minhas – o dono pode corrigir)
 - **Prazo = encerramento das propostas** (`dataEncerramentoProposta` no PNCP). O painel mostra
   "Propostas até dd/mm hh:mm" e a contagem regressiva usa esse campo; `dataAberturaProposta`
   fica só como informação.
