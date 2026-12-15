@@ -143,14 +143,16 @@ def test_revogado_e_vencido_viram_encerrado(cfg, ia):
         ids[1]: ct(1, situacao="Revogada"),
         ids[2]: ct(2, enc=datetime(2026, 12, 17, 23, 0, tzinfo=BRT)),  # vence antes de SEX
         ids[3]: ct(3, situacao="Suspensa"),
-        ids[4]: None,  # removida da fonte
+        ids[4]: None,  # 404 (pode ser transitório)
     })
-    varredura(SEX, deps(cfg, [], pncp=pncp, repo=repo))
+    d2 = deps(cfg, [], pncp=pncp, repo=repo)
+    varredura(SEX, d2)
     assert get(repo, 1).status == "Encerrado"
     assert get(repo, 2).status == "Encerrado"
     assert get(repo, 3).status == "Novo" and get(repo, 3).situacao == "Suspensa"
-    assert get(repo, 4).status == "Encerrado"
-    assert {o.sequencial for o in repo.abertas()} == {3}
+    assert get(repo, 4).status == "Novo"  # 404 não encerra; prazo futuro
+    assert any(ids[4] in e for e in repo.execucoes[-1]["erros"])
+    assert {o.sequencial for o in repo.abertas()} == {3, 4}
 
 
 def test_relevancia_baixa_descartado_auto_fora_do_resumo(cfg, ia):
@@ -203,8 +205,8 @@ def test_resumo_so_novos_desde_ultimo_envio(cfg, ia):
 # --- testes adicionais ------------------------------------------------------
 
 def test_alerta_limite_proxima_quarta_na_checagem(cfg, ia):
-    antes = ct(1, enc=datetime(2026, 12, 22, 23, 59, tzinfo=BRT))   # < qua 23/12 00:00
-    depois = ct(2, enc=datetime(2026, 12, 23, 0, 0, tzinfo=BRT))    # = qua 00:00 -> não
+    antes = ct(1, enc=datetime(2026, 12, 23, 8, 0, tzinfo=BRT))    # qua 08:00 -> alerta
+    depois = ct(2, enc=datetime(2026, 12, 24, 0, 0, tzinfo=BRT))    # qui 00:00 -> não
     vencido = ct(3, enc=datetime(2026, 12, 17, 9, 0, tzinfo=BRT))   # já passou
     sem_prazo = ct(4)
     sem_prazo = sem_prazo.model_copy(update={"data_encerramento": None})
@@ -218,8 +220,8 @@ def test_alerta_limite_proxima_quarta_na_checagem(cfg, ia):
 
 
 def test_alerta_varredura_ate_proximo_resumo(cfg, ia):
-    antes = ct(1, enc=datetime(2026, 12, 31, 23, 0, tzinfo=BRT))
-    depois = ct(2, enc=datetime(2027, 1, 1, 0, 0, tzinfo=BRT))
+    antes = ct(1, enc=datetime(2027, 1, 1, 23, 0, tzinfo=BRT))   # dia do resumo -> alerta
+    depois = ct(2, enc=datetime(2027, 1, 2, 0, 0, tzinfo=BRT))   # dia seguinte -> não
     baixa = ct(3, enc=datetime(2026, 12, 30, 9, 0, tzinfo=BRT))
     ia.notas[baixa.id_controle] = 1
     d = deps(cfg, [antes, depois, baixa])
@@ -330,3 +332,43 @@ def test_alerta_ignora_status_do_dono(cfg, ia):
     d = deps(cfg, [ct(1, enc=enc)], repo=repo)
     checagem(QUI, d)
     assert alertas(d) == [] and get(repo, 1).alertado_em is None
+
+
+def test_reaberto_apos_prorrogacao_volta_a_novo(cfg, ia):
+    repo = FakeRepo()
+    checagem(QUI, deps(cfg, [ct(1)], repo=repo))
+    repo.atualizar(ct(1).id_controle, status="Encerrado")  # fechado automaticamente
+    nova = datetime(2027, 2, 10, 9, 0, tzinfo=BRT)
+    checagem(SEX, deps(cfg, [ct(1, enc=nova)], repo=repo))
+    assert get(repo, 1).status == "Novo" and get(repo, 1).data_encerramento == nova
+    assert {o.sequencial for o in repo.abertas()} == {1}
+
+
+def test_encerrado_sem_prazo_futuro_nao_reabre(cfg, ia):
+    repo = FakeRepo()
+    checagem(QUI, deps(cfg, [ct(1)], repo=repo))
+    repo.atualizar(ct(1).id_controle, status="Encerrado")
+    checagem(SEX, deps(cfg, [ct(1, situacao="Revogada")], repo=repo))
+    assert get(repo, 1).status == "Encerrado"
+
+
+def test_prorrogacao_de_alertado_reseta_alertado_em(cfg, ia):
+    repo = FakeRepo()
+    enc = datetime(2026, 12, 22, 17, 0, tzinfo=BRT)
+    checagem(QUI, deps(cfg, [ct(1, enc=enc)], repo=repo))
+    assert get(repo, 1).alertado_em is not None
+    checagem(SEX, deps(cfg, [ct(1, enc=enc)], repo=repo))  # mesma data: mantém
+    assert get(repo, 1).alertado_em is not None
+    nova = datetime(2027, 2, 10, 9, 0, tzinfo=BRT)
+    checagem(SEX, deps(cfg, [ct(1, enc=nova)], repo=repo))
+    assert get(repo, 1).alertado_em is None
+
+
+def test_listagem_com_situacao_revogada_encerra(cfg, ia):
+    repo = FakeRepo()
+    checagem(QUI, deps(cfg, [ct(1), ct(2)], repo=repo))
+    repo.atualizar(ct(2).id_controle, status="Proposta enviada")
+    d = deps(cfg, [ct(1, situacao="Revogada"), ct(2, situacao="Anulada")], repo=repo)
+    checagem(SEX, d)
+    assert get(repo, 1).status == "Encerrado"
+    assert get(repo, 2).status == "Proposta enviada"  # status do dono intocado

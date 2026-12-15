@@ -128,6 +128,7 @@ def _coletar(deps: Deps, ex: _Execucao, agora: datetime,
                     vistos.add(o.id_controle)
                     if deps.repo.upsert(o):
                         ex.novos += 1
+                    _transicoes(deps, atual, c, agora)
                 except Exception as e:  # noqa: BLE001
                     ex.erro(f"{fonte.nome} {c.id_controle}: {e}")
             ex.fontes_ok += 1
@@ -143,7 +144,36 @@ def _encerra(situacao: str | None) -> bool:
     return any(t in s for t in SITUACAO_ENCERRA)
 
 
-def _reconsultar(deps: Deps, ex: _Execucao, ja_vistos: set[str]) -> None:
+def _transicoes(deps: Deps, antes: Oportunidade | None, c: Contratacao,
+                agora: datetime) -> None:
+    """Mudanças automáticas após gravar dados novos da fonte para `c`.
+
+    - situação revogada/anulada/cancelada -> Encerrado (só Novo/Interesse);
+    - Encerrado (sempre automático) com prazo novo no futuro -> volta a Novo;
+    - prazo alterado -> zera alertado_em para o novo prazo poder alertar uma vez.
+    """
+    if antes is None:
+        status = "Novo"
+        campos: dict[str, Any] = {}
+    else:
+        status = antes.status
+        campos = {}
+        if (c.data_encerramento is not None
+                and c.data_encerramento != antes.data_encerramento
+                and antes.alertado_em is not None):
+            campos["alertado_em"] = None
+    if _encerra(c.situacao):
+        if status in STATUS_AUTO:
+            campos["status"] = "Encerrado"
+    elif (status == "Encerrado" and c.data_encerramento is not None
+          and c.data_encerramento > agora):
+        campos["status"] = "Novo"
+    if campos:
+        deps.repo.atualizar(c.id_controle, **campos)
+
+
+def _reconsultar(deps: Deps, ex: _Execucao, ja_vistos: set[str],
+                 agora: datetime) -> None:
     for o in deps.repo.abertas():
         if o.fonte != "PNCP" or o.id_controle in ja_vistos:
             continue
@@ -153,13 +183,12 @@ def _reconsultar(deps: Deps, ex: _Execucao, ja_vistos: set[str]) -> None:
             ex.erro(f"re-consulta {o.id_controle}: {e}")
             continue
         if atual is None:
-            if o.status in STATUS_AUTO:
-                deps.repo.atualizar(o.id_controle, status="Encerrado")
+            # 404 pode ser transitório: não encerra; o prazo vencido encerra depois
+            ex.erro(f"re-consulta {o.id_controle}: não encontrada na fonte")
             continue
         # dados da fonte atualizados; localização/análise do registro preservadas
         deps.repo.upsert(o.model_copy(update=atual.model_dump()))
-        if _encerra(atual.situacao) and o.status in STATUS_AUTO:
-            deps.repo.atualizar(o.id_controle, status="Encerrado")
+        _transicoes(deps, o, atual, agora)
 
 
 def _encerrar_vencidos(deps: Deps, agora: datetime) -> None:
@@ -210,7 +239,8 @@ def _enviar(deps: Deps, ex: _Execucao, assunto: str, html: str) -> bool:
 
 
 def _alertar(deps: Deps, ex: _Execucao, agora: datetime, limite: date) -> None:
-    corte = _inicio_do_dia(limite)
+    # inclusivo: fecha até o fim do dia-limite (BRT) -> alerta antes dele
+    corte = _inicio_do_dia(limite + timedelta(days=1))
     urgentes = sorted(
         (o for o in deps.repo.todas()
          if o.alertado_em is None and o.status in STATUS_AUTO
@@ -248,7 +278,7 @@ def varredura(hoje: datetime, deps: Deps) -> int:
     """Completa: coleta, re-consulta abertos, encerra vencidos, IA e alerta."""
     ex = _Execucao("varredura")
     vistos = _coletar(deps, ex, hoje, desde=None)
-    _reconsultar(deps, ex, vistos)
+    _reconsultar(deps, ex, vistos, hoje)
     _encerrar_vencidos(deps, hoje)
     _analisar(deps, ex)
     _alertar(deps, ex, hoje, proximo_resumo(_hoje(hoje)))
