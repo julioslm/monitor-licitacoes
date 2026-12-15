@@ -1,0 +1,6 @@
+{% from "_item.j2" import item %}<!DOCTYPE html>
+<html lang="pt-BR"><body style="font-family:Arial,sans-serif;max-width:680px;margin:auto">
+<h1>URGENTE: {{ itens|length }} licitação(ões) encerram antes do próximo resumo</h1>
+{% for i in itens %}{{ item(i, painel_url) }}{% endfor %}
+<p><a href="{{ painel_url }}">Abrir o painel</a></p>
+</body></html>

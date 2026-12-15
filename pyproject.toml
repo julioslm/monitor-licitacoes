@@ -6,7 +6,7 @@ build-backend = "setuptools.build_meta"
 name = "monitor-licitacoes"
 version = "0.1.0"
 requires-python = ">=3.12"
-dependencies = ["pydantic>=2", "pyyaml", "httpx", "pypdf", "pdf2image", "pytesseract", "anthropic", "supabase"]
+dependencies = ["pydantic>=2", "pyyaml", "httpx", "pypdf", "pdf2image", "pytesseract", "anthropic", "supabase", "jinja2"]
 
 [project.optional-dependencies]
 dev = ["pytest", "respx", "reportlab", "pillow"]
@@ -15,7 +15,7 @@ dev = ["pytest", "respx", "reportlab", "pillow"]
 include = ["monitor*"]
 
 [tool.setuptools.package-data]
-monitor = ["data/*.csv"]
+monitor = ["data/*.csv", "templates/*.j2"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

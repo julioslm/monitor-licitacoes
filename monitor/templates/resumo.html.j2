@@ -1,0 +1,12 @@
+{% from "_item.j2" import item %}<!DOCTYPE html>
+<html lang="pt-BR"><body style="font-family:Arial,sans-serif;max-width:680px;margin:auto">
+<h1>Licitações ambientais – resumo de {{ hoje.strftime("%d/%m/%Y") }}</h1>
+{% if not grupos %}
+<p>Nenhuma oportunidade nova nesta quinzena.</p>
+{% endif %}
+{% for nome, itens in grupos %}
+<h2>{{ nome }}</h2>
+{% for i in itens %}{{ item(i, painel_url) }}{% endfor %}
+{% endfor %}
+<p><a href="{{ painel_url }}">Abrir o painel</a></p>
+</body></html>

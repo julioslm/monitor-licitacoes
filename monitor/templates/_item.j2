@@ -1,0 +1,9 @@
+{% macro item(i, painel_url) %}
+<div style="margin:0 0 16px;padding:12px;border:1px solid #ddd;border-radius:6px">
+  <div><strong>{{ i.orgao }}</strong> &middot; {{ i.cidade }}{% if i.distancia %} ({{ i.distancia }}){% endif %}</div>
+  <div style="margin:6px 0">{{ i.objeto }}</div>
+  <div>{{ i.valor }} &middot; {{ i.prazo }}</div>
+  <div>{{ i.aderencia }}</div>
+  <div>{% if i.link %}<a href="{{ i.link }}">Link do edital</a> &middot; {% endif %}<a href="{{ painel_url }}">Painel</a></div>
+</div>
+{% endmacro %}
