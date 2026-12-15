@@ -1,8 +1,8 @@
 """Jobs do coletor: checagem (diária, sem IA), varredura (quarta, com IA) e resumo.
 
 CLI: python -m monitor.jobs {checagem|varredura|resumo}
-Cada job devolve o código de saída (0 = ok; 1 = todas as fontes falharam ou o
-e-mail não foi enviado), para o GitHub Actions ficar vermelho nesses casos.
+Cada job devolve o código de saída (0 = ok; 1 = todas as fontes falharam, o
+e-mail não foi enviado ou a IA não concluiu nenhuma análise), para o GitHub Actions ficar vermelho nesses casos.
 """
 import argparse
 import logging
@@ -54,6 +54,11 @@ class FontePNCP:
     def listar(self, hoje: date) -> Iterable[Contratacao]:
         return self.pncp.listar_abertas(self.uf, hoje + timedelta(days=HORIZONTE_DIAS))
 
+    @property
+    def erros(self) -> list[str]:
+        """Falhas parciais (por modalidade) da última listagem."""
+        return list(getattr(self.pncp, "erros", []) or [])
+
 
 @dataclass
 class Deps:
@@ -79,6 +84,7 @@ class _Execucao:
     erros: list[str] = field(default_factory=list)
     fontes_ok: int = 0
     falha_email: bool = False
+    falha_ia: bool = False
 
     def erro(self, msg: str) -> None:
         log.warning(msg)
@@ -138,6 +144,8 @@ def _coletar(deps: Deps, ex: _Execucao, agora: datetime,
             ex.fontes_ok += 1
         except Exception as e:  # noqa: BLE001 - fonte fora do ar não derruba o job
             ex.erro(f"fonte {fonte.nome} indisponível: {e}")
+        for msg in getattr(fonte, "erros", None) or []:
+            ex.erro(f"{fonte.nome}: {msg}")  # falhas parciais (ex.: uma modalidade)
     return vistos
 
 
@@ -205,9 +213,11 @@ def _encerrar_vencidos(deps: Deps, agora: datetime) -> None:
 # --- IA ------------------------------------------------------------------------
 
 def _analisar(deps: Deps, ex: _Execucao) -> None:
+    candidatos = concluidas = 0
     for o in deps.repo.abertas():
         if o.relevancia is not None:
             continue
+        candidatos += 1
         try:
             arquivos = deps.pncp.listar_arquivos(o) if o.fonte == "PNCP" else []
             texto = (extrair_texto(arquivos, deps.baixar, deps.cfg.ia_max_chars)
@@ -228,6 +238,10 @@ def _analisar(deps: Deps, ex: _Execucao) -> None:
         if r.relevancia < RELEVANCIA_MIN and o.status == "Novo":
             campos["status"] = "Descartado auto"
         deps.repo.atualizar(o.id_controle, **campos)
+        concluidas += 1
+    if candidatos and not concluidas:
+        ex.erro("IA indisponível: nenhuma análise concluída")
+        ex.falha_ia = True
 
 
 # --- e-mails ---------------------------------------------------------------------
@@ -266,7 +280,7 @@ def _finalizar(deps: Deps, ex: _Execucao, exige_fonte: bool = True) -> int:
     log.info("%s: encontrados=%d novos=%d erros=%d", ex.tipo, ex.encontrados,
              ex.novos, len(ex.erros))
     falhou_fontes = exige_fonte and bool(deps.fontes) and ex.fontes_ok == 0
-    return 1 if (falhou_fontes or ex.falha_email) else 0
+    return 1 if (falhou_fontes or ex.falha_email or ex.falha_ia) else 0
 
 
 def checagem(hoje: datetime, deps: Deps) -> int:

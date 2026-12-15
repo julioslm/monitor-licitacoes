@@ -148,3 +148,58 @@ def test_pausa_entre_chamadas(cfg):
             200, json=ler(f"pncp_proposta_p{r.url.params['pagina']}.json")))
         list(pncp.listar_abertas("MG", date(2026, 12, 31)))
     assert pausas and all(p >= 0.5 for p in pausas)
+
+
+def _pagina(itens):
+    return {"data": itens, "totalPaginas": 1, "numeroPagina": 1}
+
+
+@respx.mock
+def test_itens_malformados_contados_e_logados(pncp, caplog):
+    bom = ler("pncp_proposta_p2.json")["data"][0]
+    ruins = [{"sem": "id"}, {"numeroControlePNCP": "x", "valorTotalEstimado": "abc"}]
+    respx.get(URL_PROPOSTA).mock(return_value=httpx.Response(200, json=_pagina([bom, *ruins])))
+    with caplog.at_level("WARNING", logger="monitor.pncp"):
+        itens = list(pncp.listar_abertas("MG", date(2026, 12, 31)))
+    assert len(itens) == 1
+    avisos = [r.getMessage() for r in caplog.records if r.levelname == "WARNING"]
+    assert any("2 item(ns) malformado(s)" in a and "numeroControlePNCP" in a for a in avisos)
+
+
+@respx.mock
+def test_pagina_toda_malformada_levanta(pncp):
+    respx.get(URL_PROPOSTA).mock(return_value=httpx.Response(
+        200, json=_pagina([{"sem": "id"}, {"outro": 1}])))
+    with pytest.raises(FonteIndisponivel, match="formato do PNCP mudou"):
+        list(pncp.listar_abertas("MG", date(2026, 12, 31)))
+
+
+@respx.mock
+def test_modalidade_falha_registra_e_segue(cfg):
+    cfg.pncp.modalidades = [6, 8]
+    pncp = PNCP(cfg, sleep=lambda s: None)
+
+    def resp(request):
+        if request.url.params["codigoModalidadeContratacao"] == "6":
+            return httpx.Response(500)
+        return httpx.Response(200, json=ler("pncp_proposta_p2.json"))
+
+    rota = respx.get(URL_PROPOSTA).mock(side_effect=resp)
+    itens = list(pncp.listar_abertas("MG", date(2026, 12, 31)))
+    assert [c.sequencial for c in itens] == [125]
+    assert rota.call_count == 4  # 3 tentativas na 6 + 1 na 8
+    assert len(pncp.erros) == 1 and "modalidade 6" in pncp.erros[0]
+    # erros zerados a cada chamada
+    respx.get(URL_PROPOSTA).mock(return_value=httpx.Response(200, json=ler("pncp_proposta_p2.json")))
+    list(pncp.listar_abertas("MG", date(2026, 12, 31)))
+    assert pncp.erros == []
+
+
+@respx.mock
+def test_todas_modalidades_falham_levanta(cfg):
+    cfg.pncp.modalidades = [6, 8]
+    pncp = PNCP(cfg, sleep=lambda s: None)
+    respx.get(URL_PROPOSTA).mock(return_value=httpx.Response(500))
+    with pytest.raises(FonteIndisponivel):
+        list(pncp.listar_abertas("MG", date(2026, 12, 31)))
+    assert len(pncp.erros) == 2

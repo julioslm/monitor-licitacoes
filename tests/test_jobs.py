@@ -305,7 +305,7 @@ def test_excecao_por_item_registrada_e_segue(cfg, ia, monkeypatch):
     monkeypatch.setattr(jobs, "extrair_texto", quebra)
     arq = Arquivo(nome="edital.pdf", url="https://x/edital.pdf")
     d = deps(cfg, [ct(1), ct(2)], pncp=PNCPFake(arquivos=[arq]))
-    assert varredura(SEX, d) == 0
+    assert varredura(SEX, d) == 1  # nenhuma análise concluída -> job vermelho
     erros = d.repo.execucoes[0]["erros"]
     assert sum("pdf quebrado" in e for e in erros) == 2  # um por item, segue adiante
     assert get(d.repo, 1).relevancia is None
@@ -387,3 +387,32 @@ def test_alertar_le_apenas_abertas(cfg, ia):
     ex = jobs._Execucao("checagem")
     jobs._alertar(d, ex, QUI, datetime(2026, 12, 23).date())
     assert len(alertas(d)) == 1
+
+
+def test_erros_parciais_da_fonte_vao_para_execucao(cfg, ia):
+    fonte = FonteFake([ct(1)])
+    fonte.erros = ["modalidade 6: HTTP 500"]
+    d = deps(cfg, fontes=[fonte])
+    assert checagem(QUI, d) == 0
+    assert any("PNCP" in e and "modalidade 6: HTTP 500" in e
+               for e in d.repo.execucoes[0]["erros"])
+
+
+def test_fonte_pncp_expoe_erros_do_cliente():
+    class P:
+        erros = ["modalidade 8: x"]
+    assert jobs.FontePNCP(P(), "MG").erros == ["modalidade 8: x"]
+
+
+def test_ia_nenhuma_analise_concluida_sai_com_erro(cfg, ia):
+    ia.notas[ct(1).id_controle] = None
+    ia.notas[ct(2).id_controle] = None
+    d = deps(cfg, [ct(1), ct(2)])
+    assert varredura(SEX, d) == 1
+    assert "IA indisponível: nenhuma análise concluída" in d.repo.execucoes[0]["erros"]
+
+
+def test_ia_sem_candidatos_nao_e_erro(cfg, ia):
+    d = deps(cfg, [])
+    assert varredura(SEX, d) == 0
+    assert not any("IA indisponível" in e for e in d.repo.execucoes[0]["erros"])

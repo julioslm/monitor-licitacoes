@@ -5,6 +5,7 @@ desenvolvimento; endpoints, parâmetros e as fixtures de tests/fixtures foram
 montados a partir do schema documentado da API (Swagger), não de respostas
 reais. Conferir com uma chamada real (máquina/Actions com acesso) e ajustar.
 """
+import logging
 import re
 import time
 from collections.abc import Callable, Iterator
@@ -24,6 +25,7 @@ TENTATIVAS = 3
 PAUSA = 0.5
 MAX_PAGINAS = 200  # trava de segurança contra paginação infinita
 TAMANHO_PAGINA = 50
+log = logging.getLogger("monitor.pncp")
 _RE_ID = re.compile(r"^(\d+)-\d+-(\d+)/(\d{4})$")
 
 
@@ -73,6 +75,7 @@ class PNCP:
         self.client = client or httpx.Client(
             timeout=30, headers={"User-Agent": USER_AGENT}, follow_redirects=True)
         self._sleep = sleep
+        self.erros: list[str] = []  # falhas por modalidade da última listar_abertas
 
     def _get(self, url: str, params: dict | None = None) -> httpx.Response:
         """GET com pausa, 3 tentativas e backoff em 5xx/erros de conexão."""
@@ -91,34 +94,63 @@ class PNCP:
         raise FonteIndisponivel(f"{url}: {ultimo}")
 
     def listar_abertas(self, uf: str, data_final: date) -> Iterator[Contratacao]:
+        """Propostas abertas de todas as modalidades.
+
+        Falha numa modalidade é registrada em `self.erros` e as demais seguem;
+        só levanta FonteIndisponivel se todas falharem.
+        """
+        self.erros = []
         for modalidade in self.modalidades:
-            pagina = 1
-            while True:
-                r = self._get(f"{BASE_CONSULTA}/v1/contratacoes/proposta", {
-                    "dataFinal": data_final.strftime("%Y%m%d"),
-                    "codigoModalidadeContratacao": modalidade,
-                    "uf": uf, "pagina": pagina, "tamanhoPagina": TAMANHO_PAGINA})
-                if r.status_code == 204 or r.status_code >= 400:
-                    if r.status_code >= 400:
-                        raise FonteIndisponivel(f"HTTP {r.status_code} em {r.url}")
-                    break
+            try:
+                yield from self._listar_modalidade(uf, data_final, modalidade)
+            except FonteIndisponivel as e:
+                msg = f"modalidade {modalidade}: {e}"
+                log.warning("PNCP %s", msg)
+                self.erros.append(msg)
+        if self.modalidades and len(self.erros) == len(self.modalidades):
+            raise FonteIndisponivel("todas as modalidades falharam: " + "; ".join(self.erros))
+
+    def _listar_modalidade(self, uf: str, data_final: date,
+                           modalidade: int) -> Iterator[Contratacao]:
+        pagina = 1
+        while True:
+            r = self._get(f"{BASE_CONSULTA}/v1/contratacoes/proposta", {
+                "dataFinal": data_final.strftime("%Y%m%d"),
+                "codigoModalidadeContratacao": modalidade,
+                "uf": uf, "pagina": pagina, "tamanhoPagina": TAMANHO_PAGINA})
+            if r.status_code == 204:
+                break
+            if r.status_code >= 400:
+                raise FonteIndisponivel(f"HTTP {r.status_code} em {r.url}")
+            try:
+                corpo = r.json()
+            except ValueError:
+                raise FonteIndisponivel(f"resposta inválida em {r.url}")
+            itens = corpo.get("data") or []
+            if not itens:
+                break
+            convertidos: list[Contratacao] = []
+            ruins, primeiro = 0, None
+            for item in itens:
                 try:
-                    corpo = r.json()
-                except ValueError:
-                    raise FonteIndisponivel(f"resposta inválida em {r.url}")
-                itens = corpo.get("data") or []
-                if not itens:
-                    break
-                for item in itens:
-                    try:
-                        yield _contratacao(item)
-                    except (KeyError, TypeError, ValueError):
-                        continue  # item malformado: ignora e segue
-                if (corpo.get("numeroPagina") or pagina) >= (corpo.get("totalPaginas") or 1):
-                    break
-                pagina += 1
-                if pagina > MAX_PAGINAS:
-                    break
+                    convertidos.append(_contratacao(item))
+                except (KeyError, TypeError, ValueError, AttributeError) as e:
+                    ruins += 1
+                    primeiro = primeiro or f"{type(e).__name__}: {e}"
+            if ruins:
+                if not convertidos:
+                    raise FonteIndisponivel(
+                        f"formato do PNCP mudou: {ruins} item(ns) sem conversão em "
+                        f"{r.url} (primeiro erro: {primeiro})")
+                log.warning("PNCP: %d item(ns) malformado(s) ignorado(s) na modalidade "
+                            "%s, página %d (primeiro erro: %s)",
+                            ruins, modalidade, pagina, primeiro)
+            yield from convertidos
+            if (corpo.get("numeroPagina") or pagina) >= (corpo.get("totalPaginas") or 1):
+                break
+            pagina += 1
+            if pagina > MAX_PAGINAS:
+                break
 
     def buscar(self, id_controle: str) -> Contratacao | None:
         m = _RE_ID.match(id_controle)
