@@ -79,6 +79,11 @@ def test_alerta():
     assert "Propostas até 20/12 14:30" in html and PAINEL in html
 
 
+def test_alerta_motivo_personalizado():
+    assunto, _ = render_alerta([op()], PAINEL, motivo="antes da próxima varredura (quarta-feira)")
+    assert assunto == "URGENTE: 1 licitação(ões) encerram antes da próxima varredura (quarta-feira)"
+
+
 @respx.mock
 def test_enviar_ok():
     rota = respx.post("https://api.resend.com/emails").mock(
@@ -108,3 +113,9 @@ def test_do_ambiente(monkeypatch):
     assert (e.api_key, e.destino, e.remetente) == ("kk", "d@x.com", "R <r@x.com>")
     monkeypatch.delenv("EMAIL_REMETENTE")
     assert "onboarding@resend.dev" in Emailer.do_ambiente().remetente
+
+
+def test_alerta_html_usa_motivo():
+    _, html = render_alerta([op()], PAINEL, motivo="antes da próxima varredura (quarta-feira)")
+    assert "antes da próxima varredura (quarta-feira)" in html
+    assert "próximo resumo" not in html

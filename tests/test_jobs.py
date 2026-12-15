@@ -214,6 +214,7 @@ def test_alerta_limite_proxima_quarta_na_checagem(cfg, ia):
     checagem(QUI, d)
     (assunto, html), = alertas(d)
     assert "1 licitação" in assunto
+    assert assunto.endswith("antes da próxima varredura (quarta-feira)")
     assert get(d.repo, 1).alertado_em is not None
     assert get(d.repo, 2).alertado_em is None
     assert get(d.repo, 4).alertado_em is None
@@ -227,7 +228,7 @@ def test_alerta_varredura_ate_proximo_resumo(cfg, ia):
     d = deps(cfg, [antes, depois, baixa])
     varredura(SEX, d)
     (assunto, html), = alertas(d)
-    assert "1 licitação" in assunto
+    assert "1 licitação" in assunto and assunto.endswith("antes do próximo resumo")
     assert get(d.repo, 1).alertado_em is not None
     assert get(d.repo, 2).alertado_em is None
     assert get(d.repo, 3).alertado_em is None

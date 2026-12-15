@@ -256,7 +256,11 @@ def _enviar(deps: Deps, ex: _Execucao, assunto: str, html: str) -> bool:
         return False
 
 
-def _alertar(deps: Deps, ex: _Execucao, agora: datetime, limite: date) -> None:
+MOTIVO_CHECAGEM = "antes da próxima varredura (quarta-feira)"
+
+
+def _alertar(deps: Deps, ex: _Execucao, agora: datetime, limite: date,
+             motivo: str = "antes do próximo resumo") -> None:
     # inclusivo: fecha até o fim do dia-limite (BRT) -> alerta antes dele
     corte = _inicio_do_dia(limite + timedelta(days=1))
     urgentes = sorted(
@@ -267,7 +271,7 @@ def _alertar(deps: Deps, ex: _Execucao, agora: datetime, limite: date) -> None:
         key=lambda o: o.data_encerramento)
     if not urgentes:
         return
-    assunto, html = render_alerta(urgentes, deps.painel_url)
+    assunto, html = render_alerta(urgentes, deps.painel_url, motivo)
     if _enviar(deps, ex, assunto, html):
         deps.repo.marcar_alertado([o.id_controle for o in urgentes])
 
@@ -288,7 +292,7 @@ def checagem(hoje: datetime, deps: Deps) -> int:
     ex = _Execucao("checagem")
     _coletar(deps, ex, hoje, desde=hoje - JANELA_CHECAGEM)
     _encerrar_vencidos(deps, hoje)
-    _alertar(deps, ex, hoje, proxima_quarta(_hoje(hoje)))
+    _alertar(deps, ex, hoje, proxima_quarta(_hoje(hoje)), MOTIVO_CHECAGEM)
     return _finalizar(deps, ex)
 
 

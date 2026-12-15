@@ -68,10 +68,11 @@ def render_resumo(ops: list[Oportunidade], painel_url: str, hoje: date) -> tuple
     return assunto, html
 
 
-def render_alerta(ops: list[Oportunidade], painel_url: str) -> tuple[str, str]:
-    assunto = f"URGENTE: {len(ops)} licitação(ões) encerram antes do próximo resumo"
+def render_alerta(ops: list[Oportunidade], painel_url: str,
+                  motivo: str = "antes do próximo resumo") -> tuple[str, str]:
+    assunto = f"URGENTE: {len(ops)} licitação(ões) encerram {motivo}"
     html = _env.get_template("alerta.html.j2").render(
-        itens=[_item(o) for o in ops], painel_url=painel_url)
+        itens=[_item(o) for o in ops], painel_url=painel_url, motivo=motivo)
     return assunto, html
 
 
