@@ -9,6 +9,7 @@ import Contadores from "./components/Contadores";
 import Filtros from "./components/Filtros";
 import CartaoOportunidade from "./components/CartaoOportunidade";
 import Detalhe from "./components/Detalhe";
+import AlertasPC from "./components/AlertasPC";
 
 const COLUNAS =
   "id_controle,orgao,municipio_exibicao,municipio_nome,dist_km,regional,categorias,objeto,valor_estimado,modalidade," +
@@ -77,6 +78,7 @@ function Painel({ onSair }: { onSair: () => void }) {
         </div>
         <div className="topo-dir">
           {ultima && <span className="sub">Última execução: {dataHora(ultima)}</span>}
+          <AlertasPC />
           <button type="button" className="btn-secundario" onClick={onSair}>Sair</button>
         </div>
       </header>

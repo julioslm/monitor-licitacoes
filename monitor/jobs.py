@@ -24,6 +24,7 @@ from monitor.ia import criar_cliente, ler_edital
 from monitor.modelos import Contratacao, Oportunidade, TextoEdital
 from monitor.municipios import Municipio, carregar_municipios
 from monitor.pncp import PNCP, USER_AGENT
+from monitor.push import Notificador
 from monitor.prazos import BRT, proxima_quarta, proximo_resumo
 from monitor.regiao import Localizacao, na_regiao
 from monitor.repo import SupabaseRepo
@@ -72,6 +73,7 @@ class Deps:
     emailer: Any         # enviar(assunto, html)
     baixar: Callable[[str], bytes]
     painel_url: str
+    push: Any = None     # Notificador (Web Push) ou None se desativado
     agora: Callable[[], datetime] = lambda: datetime.now(timezone.utc)
 
 
@@ -81,6 +83,7 @@ class _Execucao:
     inicio: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
     encontrados: int = 0
     novos: int = 0
+    novos_ids: list[str] = field(default_factory=list)
     erros: list[str] = field(default_factory=list)
     fontes_ok: int = 0
     falha_email: bool = False
@@ -138,6 +141,7 @@ def _coletar(deps: Deps, ex: _Execucao, agora: datetime,
                     vistos.add(o.id_controle)
                     if deps.repo.upsert(o):
                         ex.novos += 1
+                        ex.novos_ids.append(o.id_controle)
                     _transicoes(deps, atual, c, agora)
                 except Exception as e:  # noqa: BLE001
                     ex.erro(f"{fonte.nome} {c.id_controle}: {e}")
@@ -271,9 +275,51 @@ def _alertar(deps: Deps, ex: _Execucao, agora: datetime, limite: date,
         key=lambda o: o.data_encerramento)
     if not urgentes:
         return
+    _notificar(deps, ex, f"URGENTE: {len(urgentes)} licitação(ões) com prazo curto",
+               _lista_curta(urgentes, com_prazo=True))
     assunto, html = render_alerta(urgentes, deps.painel_url, motivo)
     if _enviar(deps, ex, assunto, html):
         deps.repo.marcar_alertado([o.id_controle for o in urgentes])
+
+
+# --- notificações no computador (Web Push) ----------------------------------------
+
+def _lista_curta(ops: list[Oportunidade], com_prazo: bool = False, maximo: int = 3) -> str:
+    partes = []
+    for o in ops[:maximo]:
+        txt = f"{o.municipio_exibicao or o.municipio_nome or '?'}: {(o.objeto or '').strip()[:70]}"
+        if com_prazo and o.data_encerramento:
+            txt += f" (até {o.data_encerramento.astimezone(BRT):%d/%m})"
+        partes.append(txt)
+    if len(ops) > maximo:
+        partes.append(f"e mais {len(ops) - maximo}")
+    return "\n".join(partes)
+
+
+def _notificar(deps: Deps, ex: _Execucao, titulo: str, corpo: str) -> None:
+    if deps.push is None:
+        return
+    try:
+        entregues, erros = deps.push.enviar(titulo, corpo, deps.painel_url)
+    except Exception as e:  # noqa: BLE001 - notificação nunca derruba o job
+        erros, entregues = [f"push indisponível: {e}"], 0
+    for msg in erros:
+        ex.erro(msg)
+    log.info("push '%s': %d aparelho(s)", titulo, entregues)
+
+
+def _avisar_novos(deps: Deps, ex: _Execucao) -> None:
+    """Avisa os editais que entraram nesta execução e não foram descartados pela IA."""
+    if not ex.novos_ids:
+        return
+    ids = set(ex.novos_ids)
+    novos = sorted(
+        (o for o in deps.repo.abertas()
+         if o.id_controle in ids and o.status in STATUS_AUTO
+         and (o.relevancia is None or o.relevancia >= RELEVANCIA_MIN)),
+        key=lambda o: -(o.relevancia or 0))
+    if novos:
+        _notificar(deps, ex, f"{len(novos)} edital(is) novo(s) no monitor", _lista_curta(novos))
 
 
 # --- jobs ------------------------------------------------------------------------
@@ -292,6 +338,7 @@ def checagem(hoje: datetime, deps: Deps) -> int:
     ex = _Execucao("checagem")
     _coletar(deps, ex, hoje, desde=hoje - JANELA_CHECAGEM)
     _encerrar_vencidos(deps, hoje)
+    _avisar_novos(deps, ex)
     _alertar(deps, ex, hoje, proxima_quarta(_hoje(hoje)), MOTIVO_CHECAGEM)
     return _finalizar(deps, ex)
 
@@ -303,6 +350,7 @@ def varredura(hoje: datetime, deps: Deps) -> int:
     _reconsultar(deps, ex, vistos, hoje)
     _encerrar_vencidos(deps, hoje)
     _analisar(deps, ex)
+    _avisar_novos(deps, ex)
     _alertar(deps, ex, hoje, proximo_resumo(_hoje(hoje)))
     return _finalizar(deps, ex)
 
@@ -347,16 +395,30 @@ def montar_deps() -> Deps:
     fontes: list[Fonte] = [FontePNCP(pncp, cfg.uf)]
     if cfg.copasa.ativo:
         fontes.append(FonteCOPASA(cfg.copasa))
+    repo = SupabaseRepo(os.environ["SUPABASE_URL"], os.environ["SUPABASE_SERVICE_KEY"])
+    painel_url = os.environ.get("PAINEL_URL", "")
     return Deps(
         cfg=cfg, perfil=carregar_perfil(), municipios=carregar_municipios(),
-        fontes=fontes, pncp=pncp,
-        repo=SupabaseRepo(os.environ["SUPABASE_URL"], os.environ["SUPABASE_SERVICE_KEY"]),
+        fontes=fontes, pncp=pncp, repo=repo,
         ia_cliente=criar_cliente(), emailer=Emailer.do_ambiente(), baixar=baixar,
-        painel_url=os.environ.get("PAINEL_URL", ""),
+        painel_url=painel_url, push=Notificador.do_ambiente(repo, painel_url),
     )
 
 
-JOBS = ("checagem", "varredura", "resumo")
+def teste_alerta(hoje: datetime, deps: Deps) -> int:
+    """Manda uma notificação de teste para todos os aparelhos com alertas ativos."""
+    if deps.push is None:
+        log.error("VAPID_PRIVATE_KEY não configurado")
+        return 1
+    entregues, erros = deps.push.enviar(
+        "Teste: alertas funcionando ✅",
+        f"Este computador receberá os avisos de novos editais. ({hoje.astimezone(BRT):%d/%m %H:%M})",
+        deps.painel_url)
+    log.info("teste de alerta: %d aparelho(s); erros=%s", entregues, erros)
+    return 0 if entregues and not erros else 1
+
+
+JOBS = ("checagem", "varredura", "resumo", "teste_alerta")
 
 
 def main(argv: list[str] | None = None) -> int:

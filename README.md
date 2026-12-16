@@ -105,3 +105,13 @@ O OCR (tesseract, pacotes `tesseract-ocr tesseract-ocr-por poppler-utils`) é op
 
 O painel é instalável (PWA). No celular: abra o link no Chrome (Android) ou Safari (iPhone)
 → *Adicionar à tela inicial*. No computador: ícone de instalar na barra de endereço do Chrome/Edge.
+
+## Alertas no computador (notificações)
+
+1. Rode `supabase/migrations/002_push.sql` no *SQL Editor* do Supabase.
+2. Crie o segredo `VAPID_PRIVATE_KEY` no GitHub (a chave pública correspondente está em `painel/src/lib/push.ts`).
+3. Em cada computador: abra o painel (de preferência instalado como app) → **🔔 Ativar alertas neste computador** → permitir.
+4. Teste: *Actions → Testar alerta no computador → Run workflow*.
+
+Os avisos saem na checagem/varredura quando entram editais novos (não descartados pela IA)
+e quando há licitação com prazo curto. O computador precisa estar ligado; o aviso fica guardado por até 24 h.

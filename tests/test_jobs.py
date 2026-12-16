@@ -417,3 +417,48 @@ def test_ia_sem_candidatos_nao_e_erro(cfg, ia):
     d = deps(cfg, [])
     assert varredura(SEX, d) == 0
     assert not any("IA indisponível" in e for e in d.repo.execucoes[0]["erros"])
+
+
+class PushFake:
+    def __init__(self, erro=None):
+        self.enviados, self.erro = [], erro
+
+    def enviar(self, titulo, corpo, url=""):
+        if self.erro:
+            raise self.erro
+        self.enviados.append((titulo, corpo, url))
+        return 1, []
+
+
+def test_push_avisa_editais_novos_menos_os_descartados_pela_ia(cfg, ia):
+    ia.notas[ct(2).id_controle] = 1  # irrelevante -> Descartado auto
+    d = deps(cfg, [ct(1), ct(2)])
+    d.push = PushFake()
+    assert varredura(SEX, d) == 0
+    novos = [e for e in d.push.enviados if "novo" in e[0]]
+    assert len(novos) == 1 and novos[0][0].startswith("1 edital")
+    assert "Divinópolis" in novos[0][1] and novos[0][2] == "https://painel"
+    # segunda execução: nada novo, nenhum aviso de novos
+    d.push.enviados.clear()
+    varredura(SEX, d)
+    assert not [e for e in d.push.enviados if "novo" in e[0]]
+
+
+def test_push_acompanha_alerta_urgente_e_falha_nao_derruba_job(cfg, ia):
+    urgente = ct(1, enc=QUI + timedelta(days=2))
+    d = deps(cfg, [urgente])
+    d.push = PushFake()
+    assert checagem(QUI, d) == 0
+    titulos = [e[0] for e in d.push.enviados]
+    assert any(t.startswith("URGENTE") for t in titulos) and alertas(d)
+    d2 = deps(cfg, [ct(5)])
+    d2.push = PushFake(erro=RuntimeError("fora do ar"))
+    assert checagem(QUI, d2) == 0
+    assert any("push indisponível" in e for e in d2.repo.execucoes[-1]["erros"])
+
+
+def test_teste_alerta(cfg):
+    d = deps(cfg)
+    assert jobs.teste_alerta(QUI, d) == 1  # sem push configurado
+    d.push = PushFake()
+    assert jobs.teste_alerta(QUI, d) == 0 and d.push.enviados[0][0].startswith("Teste")

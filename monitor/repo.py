@@ -50,13 +50,24 @@ class Repo(Protocol):
     def ultimo_envio(self, tipo: str) -> datetime | None: ...
     def registrar_envio(self, tipo: str, qtd: int) -> None: ...
     def todas(self) -> list[Oportunidade]: ...
+    def listar_push(self) -> list[dict]: ...
+    def remover_push(self, endpoint: str) -> None: ...
 
 
-class FakeRepo:
+class _PushFake:
+    def listar_push(self) -> list[dict]:
+        return list(self.push)
+
+    def remover_push(self, endpoint: str) -> None:
+        self.push = [p for p in self.push if p["endpoint"] != endpoint]
+
+
+class FakeRepo(_PushFake):
     def __init__(self) -> None:
         self._dados: dict[str, Oportunidade] = {}
         self.execucoes: list[dict] = []
         self.envios: list[dict] = []
+        self.push: list[dict] = []
 
     def upsert(self, o: Oportunidade) -> bool:
         atual = self._dados.get(o.id_controle)
@@ -180,3 +191,9 @@ class SupabaseRepo:
 
     def registrar_envio(self, tipo: str, qtd: int) -> None:
         self.cli.table("envios").insert({"tipo": tipo, "qtd": qtd}).execute()
+
+    def listar_push(self) -> list[dict]:
+        return self.cli.table("push_inscricoes").select("endpoint,p256dh,auth").execute().data
+
+    def remover_push(self, endpoint: str) -> None:
+        self.cli.table("push_inscricoes").delete().eq("endpoint", endpoint).execute()
