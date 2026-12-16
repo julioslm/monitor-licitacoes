@@ -45,7 +45,7 @@ Em **Settings → Secrets and variables → Actions → New repository secret**,
 | `SUPABASE_SERVICE_KEY` | Supabase → Project Settings → API → chave `service_role` |
 | `SUPABASE_ANON_KEY` | Supabase → Project Settings → API → chave `anon` (usada só para compilar o painel) |
 | `RESEND_API_KEY` | resend.com → API Keys |
-| `EMAIL_DESTINO` | e-mail que receberá os alertas e resumos |
+| `EMAIL_DESTINO` | e-mail(s) que receberão os alertas e resumos; vários separados por vírgula (exige domínio verificado na Resend) |
 | `PAINEL_URL` | URL do painel publicado (`https://SEU-USUARIO.github.io/NOME-DO-REPOSITORIO/`), usada nos links dos e-mails |
 | `EMAIL_REMETENTE` (opcional) | Remetente dos e-mails. O Resend exige domínio verificado para usar remetente próprio. Se vazio, usa `onboarding@resend.dev`, que só entrega para o e-mail da própria conta Resend. |
 
@@ -94,3 +94,14 @@ O OCR (tesseract, pacotes `tesseract-ocr tesseract-ocr-por poppler-utils`) é op
 - O formato do PNCP foi montado pela documentação e precisa ser validado na primeira execução real (item da seção 5).
 - A fonte COPASA está desativada e seus seletores são sintéticos, ainda não conferidos com o site real.
 - FURNAS/Eletrobras e empresas privadas ficam para a fase 2 (exigem cadastro de fornecedor).
+
+## Dar acesso ao painel para outra pessoa
+
+1. No Supabase, em *SQL Editor*: `insert into donos (email) values ('pessoa@exemplo.com');`
+2. Em *Authentication → Users → Add user → Create new user*: o mesmo e-mail, com *Auto Confirm User* marcado.
+3. Envie o link do painel. A pessoa entra com o próprio e-mail e recebe o link de acesso.
+
+## Instalar como app
+
+O painel é instalável (PWA). No celular: abra o link no Chrome (Android) ou Safari (iPhone)
+→ *Adicionar à tela inicial*. No computador: ícone de instalar na barra de endereço do Chrome/Edge.

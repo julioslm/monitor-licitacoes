@@ -119,3 +119,8 @@ def test_alerta_html_usa_motivo():
     _, html = render_alerta([op()], PAINEL, motivo="antes da próxima varredura (quarta-feira)")
     assert "antes da próxima varredura (quarta-feira)" in html
     assert "próximo resumo" not in html
+
+
+def test_varios_destinos_separados_por_virgula_ou_ponto_e_virgula():
+    e = Emailer("k", " a@b.com, c@d.com ;e@f.com,, ")
+    assert e.destinos == ["a@b.com", "c@d.com", "e@f.com"]

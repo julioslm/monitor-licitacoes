@@ -84,6 +84,11 @@ class Emailer:
         self.remetente = remetente
         self.http = http or httpx.Client(timeout=30)
 
+    @property
+    def destinos(self) -> list[str]:
+        """EMAIL_DESTINO aceita vários endereços separados por vírgula ou ponto e vírgula."""
+        return [e.strip() for e in self.destino.replace(";", ",").split(",") if e.strip()]
+
     @classmethod
     def do_ambiente(cls) -> "Emailer":
         return cls(os.environ["RESEND_API_KEY"], os.environ["EMAIL_DESTINO"],
@@ -93,7 +98,7 @@ class Emailer:
         r = self.http.post(
             RESEND_URL,
             headers={"Authorization": f"Bearer {self.api_key}"},
-            json={"from": self.remetente, "to": [self.destino],
+            json={"from": self.remetente, "to": self.destinos,
                   "subject": assunto, "html": html},
         )
         if not r.is_success:
