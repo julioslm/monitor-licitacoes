@@ -471,12 +471,25 @@ def teste_alerta(hoje: datetime, deps: Deps) -> int:
 JOBS = ("checagem", "varredura", "resumo", "teste_alerta", "aviso_falha")
 
 
+def _mascarar_segredos() -> None:
+    """No GitHub Actions, esconde cada apikey do WhatsApp nos registros (aparecem como ***)."""
+    if os.environ.get("GITHUB_ACTIONS") != "true":
+        return
+    for item in os.environ.get("WHATSAPP_DESTINOS", "").replace(";", ",").split(","):
+        _, _, chave = item.partition(":")
+        if chave.strip():
+            print(f"::add-mask::{chave.strip()}")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m monitor.jobs")
     parser.add_argument("job", choices=JOBS)
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, stream=sys.stdout,
                         format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    # httpx registra a URL inteira (o WhatsApp leva a apikey na URL); o repositório é público
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+    _mascarar_segredos()
     deps = montar_deps()
     return globals()[args.job](deps.agora(), deps)
 

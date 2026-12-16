@@ -521,3 +521,10 @@ def test_aviso_falha_nao_repete_se_o_job_ja_avisou(cfg, ia, monkeypatch, tmp_pat
     assert varredura(SEX, d) == 1 and marca.exists()
     d.push.enviados.clear()
     assert jobs.aviso_falha(QUI, d) == 0 and d.push.enviados == []
+
+
+def test_mascara_apikeys_do_whatsapp_no_github(monkeypatch, capsys):
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    monkeypatch.setenv("WHATSAPP_DESTINOS", "5537999990000:111, 5537988880000:222")
+    jobs._mascarar_segredos()
+    assert capsys.readouterr().out.split() == ["::add-mask::111", "::add-mask::222"]
