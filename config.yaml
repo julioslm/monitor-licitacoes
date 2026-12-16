@@ -4,7 +4,7 @@ centro:
   codigo_ibge: "3122306"
   lat: -20.1446
   lon: -44.8912
-raio_km: 200
+raio_km: 250
 excluir_municipios: []   # nomes de municípios a tirar da lista (ex.: região metropolitana de BH)
 
 palavras:

@@ -2,7 +2,7 @@
 
 ## 1. O que o sistema faz
 
-Coletor automático de licitações de monitoramento ambiental (água, efluentes, esgoto, ar, ruído e licenciamento) em Minas Gerais, num raio de 200 km de Divinópolis. Ele busca os editais no PNCP, filtra por palavras-chave, lê o edital com IA (Claude), calcula a aderência ao perfil da LabPlan, grava tudo no Supabase e avisa você por e-mail. Um painel web (GitHub Pages) permite consultar, filtrar e marcar o status de cada oportunidade.
+Coletor automático de licitações de monitoramento ambiental (água, efluentes, esgoto, ar, ruído e licenciamento) em Minas Gerais, num raio de 250 km de Divinópolis. Ele busca os editais no PNCP, filtra por palavras-chave, lê o edital com IA (Claude), calcula a aderência ao perfil da LabPlan, grava tudo no Supabase e avisa você por e-mail. Um painel web (GitHub Pages) permite consultar, filtrar e marcar o status de cada oportunidade.
 
 Calendário (horário de Brasília):
 

@@ -97,7 +97,7 @@ function Painel({ onSair }: { onSair: () => void }) {
       <header className="topo">
         <div>
           <h1>Monitor de Licitações</h1>
-          <p className="sub">Análise de água · Licenciamento · Meio ambiente — Divinópolis + 200 km (MG)</p>
+          <p className="sub">Análise de água · Licenciamento · Meio ambiente — Divinópolis + 250 km (MG)</p>
         </div>
         <div className="topo-dir">
           {ultima && <span className="sub">Última execução: {dataHora(ultima)}</span>}
