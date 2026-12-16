@@ -67,7 +67,7 @@ def _montar(monkeypatch, ativo):
     cfg.copasa.ativo = ativo
     monkeypatch.setattr(jobs, "carregar_config", lambda: cfg)
     monkeypatch.setattr(jobs, "carregar_perfil", lambda: None)
-    monkeypatch.setattr(jobs, "carregar_municipios", lambda: {})
+    monkeypatch.setattr(jobs, "carregar_municipios", lambda *a, **k: {})
     monkeypatch.setattr(jobs, "SupabaseRepo", lambda *a: None)
     monkeypatch.setattr(jobs, "criar_cliente", lambda: None)
     monkeypatch.setattr(jobs.Emailer, "do_ambiente", classmethod(lambda cls: None))

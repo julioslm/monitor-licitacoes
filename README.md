@@ -133,3 +133,10 @@ Os mesmos avisos do app também vão para o WhatsApp de cada pessoa. Gratuito, u
 Se a checagem, a varredura ou o resumo falhar, sai um aviso "⚠️ Monitor: falha…" no app e no WhatsApp,
 com link para o registro no GitHub. A checagem também mantém os agendamentos ligados (o GitHub
 desliga agendamentos de repositório público após 60 dias sem commits).
+
+## Raio de busca (travado no painel)
+
+O raio fica no painel, ao lado de "Alertas": **📍 Raio: 250 km 🔒 Alterar**.
+Para mudar: **🔒 Alterar** → digite os km (10 a 600) → **Salvar** → confirme. Vale a partir da próxima checagem/varredura.
+Instalação única: rode `supabase/migrations/003_raio.sql` no *SQL Editor* do Supabase. Sem essa tabela, o monitor usa o `raio_km` do `config.yaml`.
+A lista de cidades (`monitor/data/municipios_mg.csv`) tem todos os municípios de MG com a distância até Divinópolis; o raio é aplicado na hora da coleta.

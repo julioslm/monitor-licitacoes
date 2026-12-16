@@ -10,6 +10,7 @@ import Filtros from "./components/Filtros";
 import CartaoOportunidade from "./components/CartaoOportunidade";
 import Detalhe from "./components/Detalhe";
 import AlertasPC from "./components/AlertasPC";
+import RaioBusca from "./components/RaioBusca";
 import { hashDe, idDoHash } from "./lib/link";
 
 const COLUNAS =
@@ -31,6 +32,7 @@ function Painel({ onSair }: { onSair: () => void }) {
   const [erroStatus, setErroStatus] = useState("");
   const [salvandoStatus, setSalvandoStatus] = useState(false);
   const [agora] = useState(() => new Date());
+  const [raio, setRaio] = useState(250);
 
   useEffect(() => {
     (async () => {
@@ -97,10 +99,11 @@ function Painel({ onSair }: { onSair: () => void }) {
       <header className="topo">
         <div>
           <h1>Monitor de Licitações</h1>
-          <p className="sub">Análise de água · Licenciamento · Meio ambiente — Divinópolis + 250 km (MG)</p>
+          <p className="sub">Análise de água · Licenciamento · Meio ambiente — Divinópolis + {raio} km (MG)</p>
         </div>
         <div className="topo-dir">
           {ultima && <span className="sub">Última execução: {dataHora(ultima)}</span>}
+          <RaioBusca onRaio={setRaio} />
           <AlertasPC />
           <button type="button" className="btn-secundario" onClick={onSair}>Sair</button>
         </div>

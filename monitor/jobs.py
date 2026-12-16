@@ -417,6 +417,22 @@ def baixar(url: str) -> bytes:
     return r.content
 
 
+RAIO_MIN_KM, RAIO_MAX_KM = 10, 600
+
+
+def raio_vigente(repo: Any, padrao: float) -> float:
+    """Raio definido no painel; se não houver (ou for inválido), o do config.yaml."""
+    try:
+        raio = repo.ler_raio()
+    except Exception as e:  # noqa: BLE001 - tabela ainda não criada, rede etc.
+        log.warning("raio do painel indisponível (%s); usando %s km", type(e).__name__, padrao)
+        return padrao
+    if raio is None or not RAIO_MIN_KM <= raio <= RAIO_MAX_KM:
+        return padrao
+    log.info("raio de busca: %s km (definido no painel)", raio)
+    return raio
+
+
 def montar_deps() -> Deps:
     cfg = carregar_config()
     pncp = PNCP(cfg)
@@ -425,8 +441,9 @@ def montar_deps() -> Deps:
         fontes.append(FonteCOPASA(cfg.copasa))
     repo = SupabaseRepo(os.environ["SUPABASE_URL"], os.environ["SUPABASE_SERVICE_KEY"])
     painel_url = os.environ.get("PAINEL_URL", "")
+    cfg.raio_km = raio_vigente(repo, cfg.raio_km)
     return Deps(
-        cfg=cfg, perfil=carregar_perfil(), municipios=carregar_municipios(),
+        cfg=cfg, perfil=carregar_perfil(), municipios=carregar_municipios(cfg.raio_km),
         fontes=fontes, pncp=pncp, repo=repo,
         ia_cliente=criar_cliente(), emailer=Emailer.do_ambiente(), baixar=baixar,
         painel_url=painel_url, push=Notificador.do_ambiente(repo, painel_url),

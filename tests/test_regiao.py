@@ -2,7 +2,7 @@ from monitor.modelos import Contratacao
 from monitor.municipios import carregar_municipios
 from monitor.regiao import na_regiao
 
-MUNS = carregar_municipios()
+MUNS = carregar_municipios(250)
 
 
 def _c(ibge, nome, objeto="Monitoramento de qualidade da água"):
@@ -20,14 +20,14 @@ def test_orgao_no_raio():
 
 
 def test_orgao_fora_do_raio_cita_cidade():
-    c = _c("3136702", "Juiz de Fora", "Coleta de amostras em São Tiago/MG")
+    c = _c("3170206", "Uberlândia", "Coleta de amostras em São Tiago/MG")
     loc = na_regiao(c, "", MUNS)
     assert loc.regional is True
     assert loc.dist_km == MUNS["3165008"].dist_km
 
 
 def test_cita_menor_distancia_e_texto_extra():
-    c = _c("3136702", "Juiz de Fora", "Serviços em Pará de Minas")
+    c = _c("3170206", "Uberlândia", "Serviços em Pará de Minas")
     loc = na_regiao(c, "e também em São Tiago", MUNS)
     assert loc.regional and loc.dist_km == MUNS["3147105"].dist_km
 

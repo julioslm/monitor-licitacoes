@@ -1,4 +1,6 @@
-"""Gera monitor/data/municipios_mg_raio.csv (municípios de MG no raio do centro).
+"""Gera monitor/data/municipios_mg.csv: todos os municípios de MG com a distância ao centro.
+
+O raio é aplicado na hora da coleta (config.yaml ou o valor definido no painel).
 
 Uso: python scripts/gerar_municipios.py
 """
@@ -33,8 +35,7 @@ def main() -> None:
         dist = haversine_km(cfg.centro.lat, cfg.centro.lon, lat, lon)
         if row["codigo_ibge"] == cfg.centro.codigo_ibge:
             dist = 0.0  # sede: distância zero por definição
-        if dist <= cfg.raio_km:
-            linhas.append((row["codigo_ibge"], row["nome"], lat, lon, round(dist, 1)))
+        linhas.append((row["codigo_ibge"], row["nome"], lat, lon, round(dist, 1)))
     linhas.sort(key=lambda r: r[4])
     CSV_PATH.parent.mkdir(parents=True, exist_ok=True)
     with open(CSV_PATH, "w", encoding="utf-8", newline="") as f:

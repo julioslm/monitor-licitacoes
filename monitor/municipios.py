@@ -1,11 +1,11 @@
-"""Municípios de MG dentro do raio de Divinópolis."""
+"""Municípios de MG com a distância até Divinópolis (o raio é filtrado na carga)."""
 import csv
 from math import asin, cos, radians, sin, sqrt
 from pathlib import Path
 
 from pydantic import BaseModel
 
-CSV_PATH = Path(__file__).parent / "data" / "municipios_mg_raio.csv"
+CSV_PATH = Path(__file__).parent / "data" / "municipios_mg.csv"
 
 
 class Municipio(BaseModel):
@@ -24,9 +24,11 @@ def haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
     return 2 * r * asin(sqrt(a))
 
 
-def carregar_municipios(path: str | Path = CSV_PATH) -> dict[str, Municipio]:
+def carregar_municipios(raio_km: float | None = None,
+                        path: str | Path = CSV_PATH) -> dict[str, Municipio]:
+    """Municípios a até `raio_km` do centro (todos de MG se None)."""
     with open(path, encoding="utf-8", newline="") as f:
-        return {
+        todos = {
             row["codigo_ibge"]: Municipio(
                 codigo_ibge=row["codigo_ibge"],
                 nome=row["nome"],
@@ -36,3 +38,6 @@ def carregar_municipios(path: str | Path = CSV_PATH) -> dict[str, Municipio]:
             )
             for row in csv.DictReader(f)
         }
+    if raio_km is None:
+        return todos
+    return {k: m for k, m in todos.items() if m.dist_km <= raio_km}

@@ -7,13 +7,21 @@ def test_divinopolis_distancia_zero():
 
 
 def test_cidades_foco_estao_no_raio():
-    nomes = {x.nome for x in carregar_municipios().values()}
+    nomes = {x.nome for x in carregar_municipios(200).values()}
     assert {"Oliveira", "Bambuí", "São Tiago", "Itaúna", "Formiga"} <= nomes
 
 
 def test_fora_do_raio_e_fora_de_mg():
-    nomes = {x.nome for x in carregar_municipios().values()}
+    nomes = {x.nome for x in carregar_municipios(250).values()}
     assert "Uberlândia" not in nomes and "Montes Claros" not in nomes
+    assert "Juiz de Fora" in nomes  # 241 km
+
+
+def test_raio_filtra_na_carga():
+    todos = carregar_municipios()
+    assert len(todos) == 853  # todos os municípios de MG
+    assert len(carregar_municipios(200)) < len(carregar_municipios(250)) < len(todos)
+    assert "Juiz de Fora" not in {x.nome for x in carregar_municipios(200).values()}
 
 
 def test_haversine_conhecido():

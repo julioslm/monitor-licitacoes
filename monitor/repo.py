@@ -52,9 +52,15 @@ class Repo(Protocol):
     def todas(self) -> list[Oportunidade]: ...
     def listar_push(self) -> list[dict]: ...
     def remover_push(self, endpoint: str) -> None: ...
+    def ler_raio(self) -> float | None: ...
 
 
 class _PushFake:
+    raio: float | None = None
+
+    def ler_raio(self) -> float | None:
+        return self.raio
+
     def listar_push(self) -> list[dict]:
         return list(self.push)
 
@@ -197,3 +203,9 @@ class SupabaseRepo:
 
     def remover_push(self, endpoint: str) -> None:
         self.cli.table("push_inscricoes").delete().eq("endpoint", endpoint).execute()
+
+    def ler_raio(self) -> float | None:
+        """Raio definido no painel (tabela `configuracao`); None se não houver."""
+        linhas = (self.cli.table("configuracao").select("valor")
+                  .eq("chave", "raio_km").execute().data)
+        return float(linhas[0]["valor"]) if linhas else None

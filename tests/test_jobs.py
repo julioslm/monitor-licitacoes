@@ -12,7 +12,7 @@ from monitor.pncp import FonteIndisponivel
 from monitor.prazos import BRT
 from monitor.repo import FakeRepo
 
-MUNICIPIOS = carregar_municipios()
+MUNICIPIOS = carregar_municipios(250)
 # 2026-12-17 é quinta: próxima quarta = 23/12; próximo resumo = 01/01/2027.
 QUI = datetime(2026, 12, 17, 10, 0, tzinfo=BRT)
 SEX = datetime(2026, 12, 18, 10, 0, tzinfo=BRT)
@@ -528,3 +528,18 @@ def test_mascara_apikeys_do_whatsapp_no_github(monkeypatch, capsys):
     monkeypatch.setenv("WHATSAPP_DESTINOS", "5537999990000:111, 5537988880000:222")
     jobs._mascarar_segredos()
     assert capsys.readouterr().out.split() == ["::add-mask::111", "::add-mask::222"]
+
+
+def test_raio_vigente_usa_o_do_painel_e_cai_no_padrao():
+    from monitor.repo import FakeRepo
+    r = FakeRepo()
+    assert jobs.raio_vigente(r, 250) == 250  # painel sem valor
+    r.raio = 180
+    assert jobs.raio_vigente(r, 250) == 180
+    r.raio = 5000  # fora dos limites: ignora
+    assert jobs.raio_vigente(r, 250) == 250
+
+    class Quebrado:
+        def ler_raio(self):
+            raise RuntimeError("tabela configuracao não existe")
+    assert jobs.raio_vigente(Quebrado(), 250) == 250
