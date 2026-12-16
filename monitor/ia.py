@@ -11,7 +11,46 @@ from monitor.modelos import Contratacao, ResumoIA, TextoEdital
 log = logging.getLogger(__name__)
 
 MAX_TENTATIVAS = 2
-MAX_TOKENS = 4096
+MAX_TOKENS = 16000  # inclui o raciocínio (thinking) do modelo
+
+_TEXTO_OU_NULO = {"type": ["string", "null"]}
+_LISTA_TEXTO = {"type": "array", "items": {"type": "string"}}
+
+# Saída estruturada: a API garante JSON válido neste formato (sem aspas quebradas).
+ESQUEMA = {
+    "type": "object",
+    "properties": {
+        "categorias": {"type": "array",
+                       "items": {"type": "string", "enum": ["agua", "licenciamento", "ambiental"]}},
+        "relevancia": {"type": "integer"},
+        "objeto_resumido": {"type": "string"},
+        "valor_estimado": {"type": ["number", "null"]},
+        "data_encerramento": _TEXTO_OU_NULO,
+        "vigencia": _TEXTO_OU_NULO,
+        "servicos": _LISTA_TEXTO,
+        "habilitacao_tecnica": _LISTA_TEXTO,
+        "documentos": _LISTA_TEXTO,
+        "plataforma": _TEXTO_OU_NULO,
+        "motivo": {"type": "string"},
+        "exigencias": {"type": "array", "items": {
+            "type": "object",
+            "properties": {
+                "exigencia": {"type": "string"},
+                "tipo": {"type": "string", "enum": ["servico", "habilitacao", "acreditacao",
+                                                     "registro", "equipamento", "outro"]},
+                "status": {"type": "string",
+                           "enum": ["atende", "parcial", "nao_atende", "verificar"]},
+                "nota": {"type": "string"},
+            },
+            "required": ["exigencia", "tipo", "status", "nota"],
+            "additionalProperties": False,
+        }},
+    },
+    "required": ["categorias", "relevancia", "objeto_resumido", "valor_estimado",
+                 "data_encerramento", "vigencia", "servicos", "habilitacao_tecnica",
+                 "documentos", "plataforma", "motivo", "exigencias"],
+    "additionalProperties": False,
+}
 
 SISTEMA = (
     "Você é analista de licitações de um laboratório ambiental. "
@@ -112,7 +151,11 @@ def ler_edital(c: Contratacao, texto: TextoEdital, cfg: Config, cliente,
             resp = cliente.messages.create(
                 model=cfg.ia_modelo, max_tokens=MAX_TOKENS, system=SISTEMA,
                 messages=[{"role": "user", "content": prompt}],
+                output_config={"format": {"type": "json_schema", "schema": ESQUEMA}},
             )
+            parada = getattr(resp, "stop_reason", None)
+            if parada in ("max_tokens", "refusal"):
+                raise ValueError(f"resposta interrompida ({parada})")
             saida = "".join(b.text for b in resp.content if getattr(b, "type", None) == "text")
             dados = _extrair_json(saida)
             dados["fonte_texto"] = texto.fonte  # definido pelo código

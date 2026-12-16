@@ -94,3 +94,24 @@ def test_texto_truncado_em_ia_max_chars():
     cfg = CFG.model_copy(update={"ia_max_chars": 10})
     p = montar_prompt(C, TextoEdital(texto="A" * 100, fonte="pdf"), cfg, PERFIL)
     assert "A" * 10 in p and "A" * 11 not in p
+
+
+def test_pede_saida_estruturada_e_o_esquema_aceita_a_resposta():
+    from monitor.ia import ESQUEMA
+    cli = FakeCliente([json.dumps(RESP)])
+    ler_edital(C, TextoEdital(texto="edital", fonte="pdf"), CFG, cli, PERFIL)
+    fmt = cli.chamadas[0]["output_config"]["format"]
+    assert fmt["type"] == "json_schema" and fmt["schema"] is ESQUEMA
+    campos = {k for k in RESP if k != "fonte_texto"}  # fonte_texto vem do código
+    assert set(ESQUEMA["required"]) == campos == set(ESQUEMA["properties"])
+
+
+def test_resposta_cortada_por_max_tokens_tenta_de_novo():
+    class Cortado(FakeCliente):
+        def create(self, **kw):
+            r = super().create(**kw)
+            r.stop_reason = "max_tokens" if len(self.chamadas) == 1 else "end_turn"
+            return r
+    cli = Cortado([json.dumps(RESP), json.dumps(RESP)])
+    r = ler_edital(C, TextoEdital(texto="edital", fonte="pdf"), CFG, cli, PERFIL)
+    assert r is not None and len(cli.chamadas) == 2
