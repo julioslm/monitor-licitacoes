@@ -110,7 +110,7 @@ O painel é instalável (PWA). No celular: abra o link no Chrome (Android) ou Sa
 
 1. Rode `supabase/migrations/002_push.sql` no *SQL Editor* do Supabase.
 2. Crie o segredo `VAPID_PRIVATE_KEY` no GitHub (a chave pública correspondente está em `painel/src/lib/push.ts`).
-3. Em cada aparelho: abra o painel (de preferência instalado como app) → **🔔 Ativar alertas neste computador** → permitir.
+3. Em cada aparelho: abra o painel (de preferência instalado como app) → **🔔 Ativar alertas neste aparelho** → permitir.
 4. Teste: *Actions → Testar alertas (app e WhatsApp) → Run workflow*.
 
 Os avisos saem na checagem/varredura quando entram editais novos (não descartados pela IA)

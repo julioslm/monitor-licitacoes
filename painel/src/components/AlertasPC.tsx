@@ -35,7 +35,7 @@ export default function AlertasPC() {
       <button type="button" className={estado === "ativo" ? "btn-secundario" : "btn-primario"}
         onClick={alternar} disabled={ocupado}
         title={estado === "ativo" ? "Este computador recebe alertas de novos editais" : undefined}>
-        {estado === "ativo" ? "🔔 Alertas ativos" : "🔔 Ativar alertas neste computador"}
+        {estado === "ativo" ? "🔔 Alertas ativos" : "🔔 Ativar alertas neste aparelho"}
       </button>
       {erro && <span className="erro" role="alert">{erro}</span>}
     </>
