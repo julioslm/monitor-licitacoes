@@ -1,4 +1,4 @@
-name: Testar alerta no computador
+name: Testar alertas (app e WhatsApp)
 
 on:
   workflow_dispatch:
@@ -21,7 +21,7 @@ jobs:
           python-version: "3.12"
           cache: pip
       - run: pip install -e .
-      - name: Enviar notificação de teste
+      - name: Enviar aviso de teste
         run: python -m monitor.jobs teste_alerta
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
@@ -32,3 +32,4 @@ jobs:
           EMAIL_REMETENTE: ${{ secrets.EMAIL_REMETENTE }}
           PAINEL_URL: ${{ secrets.PAINEL_URL }}
           VAPID_PRIVATE_KEY: ${{ secrets.VAPID_PRIVATE_KEY }}
+          WHATSAPP_DESTINOS: ${{ secrets.WHATSAPP_DESTINOS }}

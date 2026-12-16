@@ -10,6 +10,7 @@ import Filtros from "./components/Filtros";
 import CartaoOportunidade from "./components/CartaoOportunidade";
 import Detalhe from "./components/Detalhe";
 import AlertasPC from "./components/AlertasPC";
+import { hashDe, idDoHash } from "./lib/link";
 
 const COLUNAS =
   "id_controle,orgao,municipio_exibicao,municipio_nome,dist_km,regional,categorias,objeto,valor_estimado,modalidade," +
@@ -25,7 +26,8 @@ function Painel({ onSair }: { onSair: () => void }) {
   const [erroCarga, setErroCarga] = useState("");
   const [ultima, setUltima] = useState<string | null>(null);
   const [f, setF] = useState<F>(FILTRO_INICIAL);
-  const [selId, setSelId] = useState<string | null>(null);
+  const [selId, setSelId] = useState<string | null>(() => idDoHash(window.location.hash));
+  const [rolarAteDetalhe, setRolarAteDetalhe] = useState(() => idDoHash(window.location.hash) !== null);
   const [erroStatus, setErroStatus] = useState("");
   const [salvandoStatus, setSalvandoStatus] = useState(false);
   const [agora] = useState(() => new Date());
@@ -46,6 +48,27 @@ function Painel({ onSair }: { onSair: () => void }) {
   const cont = useMemo(() => contadores(ops, agora), [ops, agora]);
   const cidades = useMemo(() => [...new Set(ops.map(cidadeDe).filter(Boolean))].sort((a, b) => a.localeCompare(b, "pt-BR")), [ops]);
   const sel = ops.find((o) => o.id_controle === selId) ?? null;
+
+  // link da notificação (#op=<id>) abre direto a licitação
+  useEffect(() => {
+    const aoMudar = () => {
+      const id = idDoHash(window.location.hash);
+      if (id) { setSelId(id); setRolarAteDetalhe(true); }
+    };
+    window.addEventListener("hashchange", aoMudar);
+    return () => window.removeEventListener("hashchange", aoMudar);
+  }, []);
+  useEffect(() => {
+    if (rolarAteDetalhe && sel) {
+      document.querySelector(".detalhe")?.scrollIntoView({ behavior: "smooth", block: "start" });
+      setRolarAteDetalhe(false);
+    }
+  }, [rolarAteDetalhe, sel]);
+  const selecionar = (id: string) => {
+    setSelId(id);
+    setErroStatus("");
+    window.history.replaceState(null, "", hashDe(id));
+  };
 
   const mudarStatus = useCallback(async (id: string, novo: Status) => {
     if (salvandoStatus) return;
@@ -92,7 +115,7 @@ function Painel({ onSair }: { onSair: () => void }) {
           {erroCarga && <div className="vazio erro" role="alert">{erroCarga}</div>}
           {!carregando && !erroCarga && lista.length === 0 && <div className="vazio">Nenhuma oportunidade</div>}
           {lista.map((o) => (
-            <CartaoOportunidade key={o.id_controle} o={o} agora={agora} selecionado={o.id_controle === selId} onSelecionar={() => { setSelId(o.id_controle); setErroStatus(""); }} />
+            <CartaoOportunidade key={o.id_controle} o={o} agora={agora} selecionado={o.id_controle === selId} onSelecionar={() => selecionar(o.id_controle)} />
           ))}
         </section>
         <Detalhe o={sel} onStatus={mudarStatus} onAnotacoes={salvarAnotacoes} erro={erroStatus} salvandoStatus={salvandoStatus} />

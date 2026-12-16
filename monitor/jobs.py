@@ -8,6 +8,7 @@ import argparse
 import logging
 import os
 import sys
+from urllib.parse import quote
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta, timezone
@@ -25,6 +26,7 @@ from monitor.modelos import Contratacao, Oportunidade, TextoEdital
 from monitor.municipios import Municipio, carregar_municipios
 from monitor.pncp import PNCP, USER_AGENT
 from monitor.push import Notificador
+from monitor.whatsapp import WhatsApp
 from monitor.prazos import BRT, proxima_quarta, proximo_resumo
 from monitor.regiao import Localizacao, na_regiao
 from monitor.repo import SupabaseRepo
@@ -74,6 +76,7 @@ class Deps:
     baixar: Callable[[str], bytes]
     painel_url: str
     push: Any = None     # Notificador (Web Push) ou None se desativado
+    whatsapp: Any = None  # WhatsApp (CallMeBot) ou None se desativado
     agora: Callable[[], datetime] = lambda: datetime.now(timezone.utc)
 
 
@@ -276,7 +279,7 @@ def _alertar(deps: Deps, ex: _Execucao, agora: datetime, limite: date,
     if not urgentes:
         return
     _notificar(deps, ex, f"URGENTE: {len(urgentes)} licitação(ões) com prazo curto",
-               _lista_curta(urgentes, com_prazo=True))
+               _lista_curta(urgentes, com_prazo=True), _link(deps, urgentes))
     assunto, html = render_alerta(urgentes, deps.painel_url, motivo)
     if _enviar(deps, ex, assunto, html):
         deps.repo.marcar_alertado([o.id_controle for o in urgentes])
@@ -296,16 +299,31 @@ def _lista_curta(ops: list[Oportunidade], com_prazo: bool = False, maximo: int =
     return "\n".join(partes)
 
 
-def _notificar(deps: Deps, ex: _Execucao, titulo: str, corpo: str) -> None:
-    if deps.push is None:
-        return
-    try:
-        entregues, erros = deps.push.enviar(titulo, corpo, deps.painel_url)
-    except Exception as e:  # noqa: BLE001 - notificação nunca derruba o job
-        erros, entregues = [f"push indisponível: {e}"], 0
-    for msg in erros:
-        ex.erro(msg)
-    log.info("push '%s': %d aparelho(s)", titulo, entregues)
+def _link(deps: Deps, ops: list[Oportunidade]) -> str:
+    """Uma licitação: link direto para ela no painel; várias: o painel."""
+    if len(ops) == 1 and deps.painel_url:
+        return f"{deps.painel_url.split('#')[0]}#op={quote(ops[0].id_controle, safe='')}"
+    return deps.painel_url
+
+
+def _canais(deps: Deps) -> list[tuple[str, Any]]:
+    return [(nome, c) for nome, c in (("push", deps.push), ("whatsapp", deps.whatsapp)) if c]
+
+
+def _notificar(deps: Deps, ex: _Execucao, titulo: str, corpo: str,
+               url: str | None = None) -> int:
+    """Manda o aviso por todos os canais ativos (app e WhatsApp). Devolve quantos receberam."""
+    total = 0
+    for nome, canal in _canais(deps):
+        try:
+            entregues, erros = canal.enviar(titulo, corpo, url or deps.painel_url)
+        except Exception as e:  # noqa: BLE001 - notificação nunca derruba o job
+            erros, entregues = [f"{nome} indisponível: {type(e).__name__}: {e}"[:300]], 0
+        for msg in erros:
+            ex.erro(msg)
+        total += entregues
+        log.info("%s '%s': %d destino(s)", nome, titulo, entregues)
+    return total
 
 
 def _avisar_novos(deps: Deps, ex: _Execucao) -> None:
@@ -319,7 +337,8 @@ def _avisar_novos(deps: Deps, ex: _Execucao) -> None:
          and (o.relevancia is None or o.relevancia >= RELEVANCIA_MIN)),
         key=lambda o: -(o.relevancia or 0))
     if novos:
-        _notificar(deps, ex, f"{len(novos)} edital(is) novo(s) no monitor", _lista_curta(novos))
+        _notificar(deps, ex, f"{len(novos)} edital(is) novo(s) no monitor", _lista_curta(novos),
+                   _link(deps, novos))
 
 
 # --- jobs ------------------------------------------------------------------------
@@ -330,7 +349,16 @@ def _finalizar(deps: Deps, ex: _Execucao, exige_fonte: bool = True) -> int:
     log.info("%s: encontrados=%d novos=%d erros=%d", ex.tipo, ex.encontrados,
              ex.novos, len(ex.erros))
     falhou_fontes = exige_fonte and bool(deps.fontes) and ex.fontes_ok == 0
-    return 1 if (falhou_fontes or ex.falha_email or ex.falha_ia) else 0
+    codigo = 1 if (falhou_fontes or ex.falha_email or ex.falha_ia) else 0
+    if codigo and ex.tipo != "teste_alerta":
+        motivos = [m for m, sim in (("fontes fora do ar", falhou_fontes),
+                                    ("e-mail não enviado", ex.falha_email),
+                                    ("IA sem resposta", ex.falha_ia)) if sim]
+        _notificar(deps, ex, f"⚠️ Monitor: falha na {ex.tipo}",
+                   "Problema: " + ", ".join(motivos) + ". Verifique o GitHub Actions.",
+                   os.environ.get("GITHUB_RUN_URL") or None)
+        _marcar_falha_avisada()
+    return codigo
 
 
 def checagem(hoje: datetime, deps: Deps) -> int:
@@ -402,23 +430,45 @@ def montar_deps() -> Deps:
         fontes=fontes, pncp=pncp, repo=repo,
         ia_cliente=criar_cliente(), emailer=Emailer.do_ambiente(), baixar=baixar,
         painel_url=painel_url, push=Notificador.do_ambiente(repo, painel_url),
+        whatsapp=WhatsApp.do_ambiente(),
     )
 
 
+def _marcar_falha_avisada() -> None:
+    marca = os.environ.get("MONITOR_FALHA_AVISADA")
+    if marca:
+        with open(marca, "w") as f:
+            f.write("1")
+
+
+def aviso_falha(hoje: datetime, deps: Deps) -> int:
+    """Chamado pelo GitHub Actions quando o job falhou (se o próprio job ainda não avisou)."""
+    marca = os.environ.get("MONITOR_FALHA_AVISADA")
+    if marca and os.path.exists(marca):
+        log.info("falha já avisada pelo próprio job")
+        return 0
+    fluxo = os.environ.get("GITHUB_WORKFLOW", "monitor")
+    run = os.environ.get("GITHUB_RUN_URL", "")
+    ex = _Execucao("aviso_falha")
+    _notificar(deps, ex, f"⚠️ Monitor: '{fluxo}' falhou",
+               "A execução parou com erro. Toque para ver o registro.", run or None)
+    return 0
+
+
 def teste_alerta(hoje: datetime, deps: Deps) -> int:
-    """Manda uma notificação de teste para todos os aparelhos com alertas ativos."""
-    if deps.push is None:
-        log.error("VAPID_PRIVATE_KEY não configurado")
+    """Manda um aviso de teste por todos os canais (app e WhatsApp)."""
+    if not _canais(deps):
+        log.error("nenhum canal configurado (VAPID_PRIVATE_KEY / WHATSAPP_DESTINOS)")
         return 1
-    entregues, erros = deps.push.enviar(
-        "Teste: alertas funcionando ✅",
-        f"Este computador receberá os avisos de novos editais. ({hoje.astimezone(BRT):%d/%m %H:%M})",
-        deps.painel_url)
-    log.info("teste de alerta: %d aparelho(s); erros=%s", entregues, erros)
-    return 0 if entregues and not erros else 1
+    ex = _Execucao("teste_alerta")
+    entregues = _notificar(
+        deps, ex, "Teste: alertas funcionando ✅",
+        f"Você receberá os avisos de novos editais por aqui. ({hoje.astimezone(BRT):%d/%m %H:%M})")
+    log.info("teste de alerta: %d destino(s); erros=%s", entregues, ex.erros)
+    return 0 if entregues and not ex.erros else 1
 
 
-JOBS = ("checagem", "varredura", "resumo", "teste_alerta")
+JOBS = ("checagem", "varredura", "resumo", "teste_alerta", "aviso_falha")
 
 
 def main(argv: list[str] | None = None) -> int:

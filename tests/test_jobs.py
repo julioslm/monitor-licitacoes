@@ -1,3 +1,4 @@
+from urllib.parse import quote
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -437,7 +438,9 @@ def test_push_avisa_editais_novos_menos_os_descartados_pela_ia(cfg, ia):
     assert varredura(SEX, d) == 0
     novos = [e for e in d.push.enviados if "novo" in e[0]]
     assert len(novos) == 1 and novos[0][0].startswith("1 edital")
-    assert "Divinópolis" in novos[0][1] and novos[0][2] == "https://painel"
+    assert "Divinópolis" in novos[0][1]
+    # um edital só: o toque abre direto a licitação no painel
+    assert novos[0][2] == "https://painel#op=" + quote(ct(1).id_controle, safe="")
     # segunda execução: nada novo, nenhum aviso de novos
     d.push.enviados.clear()
     varredura(SEX, d)
@@ -462,3 +465,59 @@ def test_teste_alerta(cfg):
     assert jobs.teste_alerta(QUI, d) == 1  # sem push configurado
     d.push = PushFake()
     assert jobs.teste_alerta(QUI, d) == 0 and d.push.enviados[0][0].startswith("Teste")
+
+
+def test_link_varios_editais_abre_o_painel(cfg):
+    d = deps(cfg)
+    assert jobs._link(d, [ct(1), ct(2)]) == "https://painel"
+    assert jobs._link(d, [ct(1)]).startswith("https://painel#op=")
+
+
+def test_falha_no_job_avisa_por_push(cfg, ia):
+    ia.notas[ct(1).id_controle] = None
+    d = deps(cfg, [ct(1)])
+    d.push = PushFake()
+    assert varredura(SEX, d) == 1
+    falhas = [e for e in d.push.enviados if "falha" in e[0]]
+    assert falhas and "IA sem resposta" in falhas[0][1]
+
+
+def test_job_sem_falha_nao_avisa_falha(cfg, ia):
+    d = deps(cfg, [ct(1)])
+    d.push = PushFake()
+    assert varredura(SEX, d) == 0
+    assert not [e for e in d.push.enviados if "falha" in e[0]]
+
+
+def test_aviso_falha_leva_ao_registro_do_github(cfg, monkeypatch):
+    monkeypatch.setenv("GITHUB_WORKFLOW", "Checagem diária")
+    monkeypatch.setenv("GITHUB_RUN_URL", "https://github.com/x/y/actions/runs/1")
+    d = deps(cfg)
+    d.push = PushFake()
+    assert jobs.aviso_falha(QUI, d) == 0
+    titulo, _, url = d.push.enviados[0]
+    assert "Checagem diária" in titulo and url.endswith("/runs/1")
+
+
+def test_whatsapp_recebe_os_mesmos_avisos_do_app(cfg, ia):
+    d = deps(cfg, [ct(1)])
+    d.push, d.whatsapp = PushFake(), PushFake()
+    assert varredura(SEX, d) == 0
+    assert d.whatsapp.enviados and d.whatsapp.enviados == d.push.enviados
+
+
+def test_so_whatsapp_sem_app_tambem_funciona(cfg):
+    d = deps(cfg)
+    d.whatsapp = PushFake()
+    assert jobs.teste_alerta(QUI, d) == 0 and d.whatsapp.enviados
+
+
+def test_aviso_falha_nao_repete_se_o_job_ja_avisou(cfg, ia, monkeypatch, tmp_path):
+    marca = tmp_path / "avisada"
+    monkeypatch.setenv("MONITOR_FALHA_AVISADA", str(marca))
+    ia.notas[ct(1).id_controle] = None
+    d = deps(cfg, [ct(1)])
+    d.push = PushFake()
+    assert varredura(SEX, d) == 1 and marca.exists()
+    d.push.enviados.clear()
+    assert jobs.aviso_falha(QUI, d) == 0 and d.push.enviados == []

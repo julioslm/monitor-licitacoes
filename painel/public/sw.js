@@ -24,6 +24,7 @@ self.addEventListener("notificationclick", (e) => {
     const abertas = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
     for (const c of abertas) {
       if (c.url.startsWith(self.registration.scope) && "focus" in c) {
+        if (url !== c.url && "navigate" in c) await c.navigate(url).catch(() => {});
         await c.focus();
         return;
       }
