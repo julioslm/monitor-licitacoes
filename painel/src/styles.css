@@ -24,7 +24,7 @@ h3{margin:0;font-size:15px}
 .campo-inline{display:inline-flex;align-items:center;gap:6px}
 .campo-inline.busca{flex:1 1 220px}
 .campo-inline.busca input{flex:1;min-width:0}
-select,input[type=search],input[type=email],textarea{font-size:14px;padding:8px 10px;border:1px solid #8A9A93;border-radius:10px;background:#fff;color:#16211D;min-height:36px}
+select,input[type=search],input[type=email],input[type=password],textarea{font-size:14px;padding:8px 10px;border:1px solid #8A9A93;border-radius:10px;background:#fff;color:#16211D;min-height:36px}
 .pilula{min-height:36px;padding:0 14px;border-radius:999px;font-size:13px;font-weight:600;border:1px solid #8A9A93;background:#fff;color:#16211D}
 .pilula[aria-pressed=true]{background:#0F5E4E;border-color:#0F5E4E;color:#fff}
 .linha-pilulas{display:flex;flex-wrap:wrap;gap:6px}
@@ -85,3 +85,5 @@ textarea{resize:vertical;width:100%}
 }
 .raio{display:inline-flex;align-items:center;gap:8px;flex-wrap:wrap}
 .raio-input{width:80px;min-height:44px;padding:0 10px;border:1px solid #8A9A93;border-radius:10px;font-size:15px}
+.senha-input{width:150px;min-height:44px;padding:0 10px;border:1px solid #8A9A93;border-radius:10px;font-size:15px}
+.link-discreto{background:none;border:none;color:#0F5E4E;text-decoration:underline;font-size:13px;cursor:pointer;padding:8px 0;text-align:left}

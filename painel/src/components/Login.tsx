@@ -3,11 +3,22 @@ import { configurado, supabase } from "../lib/supabase";
 
 export default function Login() {
   const [email, setEmail] = useState("");
+  const [senha, setSenha] = useState("");
+  const [modoLink, setModoLink] = useState(false);
   const [enviado, setEnviado] = useState(false);
   const [erro, setErro] = useState("");
   const [enviando, setEnviando] = useState(false);
 
-  async function enviar(e: FormEvent) {
+  async function entrar(e: FormEvent) {
+    e.preventDefault();
+    setErro("");
+    setEnviando(true);
+    const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password: senha });
+    setEnviando(false);
+    if (error) setErro("E-mail ou senha incorretos.");
+  }
+
+  async function enviarLink(e: FormEvent) {
     e.preventDefault();
     setErro("");
     setEnviando(true);
@@ -29,15 +40,24 @@ export default function Login() {
       {enviado ? (
         <p role="status" className="login-ok"><strong>Verifique seu e-mail.</strong> Enviamos um link de acesso para {email}.</p>
       ) : (
-        <form onSubmit={enviar} className="login-form">
+        <form onSubmit={modoLink ? enviarLink : entrar} className="login-form">
           <label>
             E-mail
-            <input type="email" required autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} />
+            <input type="email" required autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} />
           </label>
+          {!modoLink && (
+            <label>
+              Senha
+              <input type="password" required autoComplete="current-password" value={senha} onChange={(e) => setSenha(e.target.value)} />
+            </label>
+          )}
           <button type="submit" className="btn-primario" disabled={enviando}>
-            {enviando ? "Enviando…" : "Receber link de acesso"}
+            {modoLink ? (enviando ? "Enviando…" : "Receber link de acesso") : (enviando ? "Entrando…" : "Entrar")}
           </button>
           {erro && <p className="erro" role="alert">{erro}</p>}
+          <button type="button" className="link-discreto" onClick={() => { setModoLink(!modoLink); setErro(""); }}>
+            {modoLink ? "Entrar com senha" : "Esqueci a senha / entrar por link no e-mail"}
+          </button>
         </form>
       )}
     </main>

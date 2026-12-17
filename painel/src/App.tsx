@@ -11,6 +11,7 @@ import CartaoOportunidade from "./components/CartaoOportunidade";
 import Detalhe from "./components/Detalhe";
 import AlertasPC from "./components/AlertasPC";
 import RaioBusca from "./components/RaioBusca";
+import TrocarSenha from "./components/TrocarSenha";
 import { hashDe, idDoHash } from "./lib/link";
 
 const COLUNAS =
@@ -105,6 +106,7 @@ function Painel({ onSair }: { onSair: () => void }) {
           {ultima && <span className="sub">Última execução: {dataHora(ultima)}</span>}
           <RaioBusca onRaio={setRaio} />
           <AlertasPC />
+          <TrocarSenha />
           <button type="button" className="btn-secundario" onClick={onSair}>Sair</button>
         </div>
       </header>
