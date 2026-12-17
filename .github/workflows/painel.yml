@@ -20,7 +20,7 @@ jobs:
     runs-on: ubuntu-latest
     environment:
       name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+      url: ${{ steps.tentativa1.outputs.page_url || steps.tentativa2.outputs.page_url }}
     defaults:
       run:
         working-directory: painel
@@ -41,5 +41,13 @@ jobs:
       - uses: actions/upload-pages-artifact@v5
         with:
           path: painel/dist
-      - id: deployment
+      # O GitHub às vezes falha ao buscar o artefato ("Fetching artifact metadata failed"):
+      # espera e tenta de novo antes de dar erro.
+      - id: tentativa1
+        uses: actions/deploy-pages@v5
+        continue-on-error: true
+      - if: steps.tentativa1.outcome == 'failure'
+        run: sleep 60
+      - id: tentativa2
+        if: steps.tentativa1.outcome == 'failure'
         uses: actions/deploy-pages@v5
