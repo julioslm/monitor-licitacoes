@@ -87,3 +87,9 @@ textarea{resize:vertical;width:100%}
 .raio-input{width:80px;min-height:44px;padding:0 10px;border:1px solid #8A9A93;border-radius:10px;font-size:15px}
 .senha-input{width:150px;min-height:44px;padding:0 10px;border:1px solid #8A9A93;border-radius:10px;font-size:15px}
 .link-discreto{background:none;border:none;color:#0F5E4E;text-decoration:underline;font-size:13px;cursor:pointer;padding:8px 0;text-align:left}
+.usuarios{background:#fff;border:1px solid #D5DDD9;border-radius:14px;padding:16px;margin:0 0 16px;display:flex;flex-direction:column;gap:12px}
+.usuarios-topo{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.usuarios-topo h2{margin:0;font-size:18px}
+.usuarios-lista{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+.usuarios-lista li{display:flex;align-items:center;gap:12px;flex-wrap:wrap;justify-content:space-between;border-bottom:1px solid #EEF2F0;padding:6px 0}
+.usuarios-input{flex:1;min-width:220px}

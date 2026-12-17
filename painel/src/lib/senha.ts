@@ -6,3 +6,7 @@ export function validarSenha(s1: string, s2: string): string {
   if (s1 !== s2) return "As duas senhas não são iguais.";
   return "";
 }
+
+export function emailValido(email: string): boolean {
+  return /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.trim());
+}

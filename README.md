@@ -97,12 +97,15 @@ O OCR (tesseract, pacotes `tesseract-ocr tesseract-ocr-por poppler-utils`) é op
 
 ## Dar acesso ao painel para outra pessoa
 
-1. No Supabase, em *SQL Editor*: `insert into donos (email) values ('pessoa@exemplo.com');`
-2. Em *Authentication → Users → Add user → Create new user*: o mesmo e-mail, uma **senha provisória** e *Auto Confirm User* marcado.
-3. Passe o link do painel e a senha provisória à pessoa (pessoalmente ou por telefone). Ela entra com e-mail + senha e troca a senha em **🔑 Senha**, no topo do painel.
+Instalação única: rode `supabase/migrations/004_usuarios.sql` no *SQL Editor* e, em
+*Authentication → Sign In / Providers*, ligue **Allow new users to sign up** e, em *Email*, desligue **Confirm email**.
+(Só e-mails autorizados conseguem criar conta; os demais são recusados.)
 
-O acesso fica salvo no navegador; só pede a senha de novo depois de clicar em **Sair**.
-Esqueceu a senha: na tela de entrada, *Esqueci a senha / entrar por link no e-mail*.
+1. No painel: **👥 Usuários** → digite o e-mail → **Autorizar**.
+2. A pessoa abre o painel → **Primeiro acesso? Criar minha senha** → e-mail + senha → **Criar acesso**.
+3. O acesso fica salvo no aparelho; só pede a senha de novo depois de **Sair**.
+
+Para tirar o acesso: **👥 Usuários** → **Remover** (apaga a conta e encerra as sessões).
 
 ## Instalar como app
 

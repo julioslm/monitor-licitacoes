@@ -8,3 +8,13 @@ describe("validarSenha", () => {
     expect(validarSenha("senhaboa123", "senhaboa123")).toBe("");
   });
 });
+
+import { emailValido } from "./senha";
+
+describe("emailValido", () => {
+  it("aceita e-mail comum e recusa lixo", () => {
+    expect(emailValido("thaysse@planearmeioambiente.com.br")).toBe(true);
+    expect(emailValido("sem-arroba")).toBe(false);
+    expect(emailValido("a@b")).toBe(false);
+  });
+});

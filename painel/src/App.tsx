@@ -12,6 +12,7 @@ import Detalhe from "./components/Detalhe";
 import AlertasPC from "./components/AlertasPC";
 import RaioBusca from "./components/RaioBusca";
 import TrocarSenha from "./components/TrocarSenha";
+import Usuarios from "./components/Usuarios";
 import { hashDe, idDoHash } from "./lib/link";
 
 const COLUNAS =
@@ -22,7 +23,8 @@ const ERRO_SEM_LINHAS = "Não foi possível salvar (sem permissão?)";
 
 const FILTRO_INICIAL: F = { categoria: "todas", aderencia: "todas", soPrazoCurto: false, status: "ativos", busca: "" };
 
-function Painel({ onSair }: { onSair: () => void }) {
+function Painel({ onSair, email }: { onSair: () => void; email: string }) {
+  const [verUsuarios, setVerUsuarios] = useState(false);
   const [ops, setOps] = useState<Oportunidade[]>([]);
   const [carregando, setCarregando] = useState(true);
   const [erroCarga, setErroCarga] = useState("");
@@ -106,11 +108,13 @@ function Painel({ onSair }: { onSair: () => void }) {
           {ultima && <span className="sub">Última execução: {dataHora(ultima)}</span>}
           <RaioBusca onRaio={setRaio} />
           <AlertasPC />
+          <button type="button" className="btn-secundario" onClick={() => setVerUsuarios((v) => !v)}>👥 Usuários</button>
           <TrocarSenha />
           <button type="button" className="btn-secundario" onClick={onSair}>Sair</button>
         </div>
       </header>
 
+      {verUsuarios && <Usuarios meuEmail={email} onFechar={() => setVerUsuarios(false)} />}
       <Contadores c={cont} />
       <Filtros f={f} onChange={setF} cidades={cidades} />
 
@@ -141,5 +145,5 @@ export default function App() {
 
   if (!pronto) return <div className="vazio">Carregando…</div>;
   if (!session) return <Login />;
-  return <Painel onSair={() => supabase.auth.signOut()} />;
+  return <Painel email={session.user.email ?? ""} onSair={() => supabase.auth.signOut()} />;
 }
