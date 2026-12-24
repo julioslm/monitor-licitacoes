@@ -4,6 +4,16 @@ import { validarSenha } from "../lib/senha";
 
 type Modo = "senha" | "primeiro" | "link";
 
+/** Traduz o erro do Supabase para dizer a causa real (senha, conta não confirmada, login desligado...). */
+export function motivoLogin(msg: string): string {
+  if (/invalid login credentials/i.test(msg)) return "E-mail ou senha incorretos.";
+  if (/email not confirmed/i.test(msg)) return "Conta ainda não confirmada. Peça para confirmar o e-mail no Supabase.";
+  if (/logins are disabled|provider is not enabled|signups not allowed/i.test(msg))
+    return "Entrada por e-mail e senha está desligada no Supabase (Authentication → Sign In / Providers → Email).";
+  if (/rate limit|too many/i.test(msg)) return "Muitas tentativas. Espere alguns minutos e tente de novo.";
+  return `Não foi possível entrar (${msg}).`;
+}
+
 export default function Login() {
   const [email, setEmail] = useState("");
   const [senha, setSenha] = useState("");
@@ -20,7 +30,7 @@ export default function Login() {
     setEnviando(true);
     const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password: senha });
     setEnviando(false);
-    if (error) setErro("E-mail ou senha incorretos.");
+    if (error) setErro(motivoLogin(error.message));
   }
 
   async function criarAcesso(e: FormEvent) {
